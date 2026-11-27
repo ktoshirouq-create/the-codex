@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="icon-512.png">
     <link rel="apple-touch-icon" href="icon-512.png">
     
-    <link rel="stylesheet" href="styles.css?v=110">
+    <link rel="stylesheet" href="styles.css?v=111">
 </head>
 <body>
     <div id="loader" class="loader-overlay"><span class="loader-text">SYNCING CODEX...</span></div>
@@ -112,14 +112,10 @@
             </div>
 
             <div style="margin-bottom: 20px;">
-                <div class="ops-track" style="margin-bottom: 10px;">
-                    <button class="mod-pill ops-pill ops-pill-prep active" data-val="prep">PREP</button>
-                    <button class="mod-pill ops-pill ops-pill-prep" data-val="restock">RESTOCK</button>
-                </div>
                 <div class="ops-track">
-                    <button class="mod-pill ops-pill" data-val="opening">OPEN</button>
-                    <button class="mod-pill ops-pill" data-val="closing">CLOSE</button>
-                    <button class="mod-pill ops-pill" data-val="periodic">UPKEEP</button>
+                    <button class="mod-pill ops-pill ops-pill-prep active" data-val="prep">PREP</button>
+                    <button class="mod-pill ops-pill ops-pill-prep" data-val="periodic">UPKEEP</button>
+                    <button class="mod-pill ops-pill ops-more-pill" id="ops-more-pill" aria-label="More lists">&#8943;</button>
                 </div>
             </div>
             
@@ -214,6 +210,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=110"></script>
+    <script src="app.js?v=111"></script>
 </body>
 </html>

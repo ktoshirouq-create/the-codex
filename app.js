@@ -461,7 +461,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Safe to call before OPS has initialised — it simply does nothing then.
     function repaintBatchCards() {
         try {
-            if (typeof seedStaples === 'function') seedStaples();
             if (typeof window.renderOpsList === 'function') window.renderOpsList();
         } catch (e) { console.error('Batch card repaint failed:', e); }
     }
@@ -673,8 +672,8 @@ document.addEventListener('DOMContentLoaded', () => {
         standalones = [];
         const toRender = [...mains, ...orphans, ...standalones];
 
-        // Order: Signature → Twists → Classics → Batches, alphabetical inside each
-        const GROUP_RANK = { signature: 0, twist: 1, classic: 2, batches: 3 };
+        // Order: Twists → Signature → Classics → Batches, alphabetical inside each
+        const GROUP_RANK = { twist: 0, signature: 1, classic: 2, batches: 3 };
         toRender.sort((a, b) => {
             const ga = isStandaloneName(a) ? 'batches' : getDrinkType(a);
             const gb = isStandaloneName(b) ? 'batches' : getDrinkType(b);
@@ -3452,8 +3451,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ['batch_sizes', 'codex_batch_sizes_v1'],
         ['batch_yields', 'codex_batch_yields_v1'],
         ['shelf',       'codex_shelf_v1'],
-        ['preps',       'codex_preps_v1'],
-        ['staples',     'codex_staples_v1']
+        ['preps',       'codex_preps_v1']
     ];
     const SETTINGS_PUSHED_KEY = 'codex_settings_pushed_v1';   // "scope:entry" -> {sig, ts}
     let settingsPushTimer = null;
@@ -3558,135 +3556,24 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { console.error('Settings pull failed', e); }
     }
 
-    // --- PREP SECTION GROUPING & STAPLES ---
-    // A staple is a batch that must never run out. It carries a par (how many you
-    // keep) and a busy par, and several specs can share one physical batch via a
-    // group label — Chili Martini and Passion Martini are one jug of juice.
-    const STAPLES_KEY = 'codex_staples_v1';
-    const COUNTS_KEY  = 'codex_staple_count_v1';   // tonight's fridge count, per device
-    const readStaples = () => {
-        try { return JSON.parse(localStorage.getItem(STAPLES_KEY) || '{}') || {}; } catch { return {}; }
+    // --- SHIFT PROGRESS ---
+    const PROGRESS_DAY_MS = 1000 * 60 * 60 * 24;
+    // A prep row is done when it is ticked off or the ring has reached its qty —
+    // the same rule the row itself draws with.
+    const isPrepTaskDone = (t) => !!t.completed || (t.made || 0) >= (t.qty || 1);
+    // Worked out from the interval, not from the completed flag: that flag is only
+    // auto-cleared while the UPKEEP list is on screen, so it goes stale.
+    const isUpkeepDue = (t) => {
+        if (!t.lastCompleted) return !t.completed;
+        return Math.floor((Date.now() - t.lastCompleted) / PROGRESS_DAY_MS) >= (t.intervalDays || 30);
     };
-    const writeStaples = (map) => {
-        try { localStorage.setItem(STAPLES_KEY, JSON.stringify(map)); } catch {}
-        if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
-    };
-    const stapleKey = (t) => (t.linkedSpec && t.linkedSection)
-        ? `${t.linkedSpec} — ${t.linkedSection}`.toLowerCase().trim()
-        : String(t.text || '').toLowerCase().trim();
-    const isStaple = (t) => {
-        const k = stapleKey(t);
-        return !!(k && readStaples()[k]);
-    };
-    // Entries have been a 1, then a display string, now an object. Read them all.
-    const normStaple = (key, val) => {
-        const base = { name: '', group: '', size: '', par: 2, parBusy: 3 };
-        if (val && typeof val === 'object') return { ...base, ...val, name: val.name || titleKey(key) };
-        if (typeof val === 'string' && val) return { ...base, name: val };
-        return { ...base, name: titleKey(key) };
-    };
-    const titleKey = (key) => key.replace(/(^|[\s—])([a-z])/g, (m, p, c) => p + c.toUpperCase());
-    const splitStaple = (name) => {
-        const i = name.lastIndexOf(' — ');
-        return i < 0 ? { spec: name, section: '' } : { spec: name.slice(0, i), section: name.slice(i + 3) };
-    };
-    function setStapleField(key, patch) {
-        const map = readStaples();
-        if (!map[key]) return;
-        map[key] = { ...normStaple(key, map[key]), ...patch };
-        writeStaples(map);
-    }
-    function toggleStaple(t) {
-        const k = stapleKey(t);
-        if (!k) return;
-        const map = readStaples();
-        if (map[k]) delete map[k];
-        else map[k] = { name: (t.linkedSpec && t.linkedSection)
-                            ? `${t.linkedSpec} — ${t.linkedSection}` : String(t.text || ''),
-                        group: '', size: '', par: 2, parBusy: 3 };
-        writeStaples(map);
-    }
-    // Seeded from the CODEX, not the board: a juice batch nobody added tonight is
-    // exactly the one that must not go missing. An empty map counts as unseeded —
-    // an early version stored {} before the vault had loaded, which then blocked
-    // every retry with no way to clear it from inside the app.
-    function seedStaples() {
-        if (Object.keys(readStaples()).length) return;
-        const map = {};
-        Object.keys(recipeVault || {}).forEach(full => {
-            const { section } = splitStaple(full);
-            if (section && /juice batch/i.test(section)) {
-                map[full.toLowerCase().trim()] = { name: full, group: '', size: '', par: 2, parBusy: 3 };
-            }
-        });
-        if (!Object.keys(map).length) return;   // vault not here yet — retry later
-        writeStaples(map);
-    }
-
-    // Tonight's counts expire at the day rollover, or Sunday still shows Friday.
-    const dayKey = () => {
-        const d = new Date();
-        return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-    };
-    const readCounts = () => {
-        try {
-            const c = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}') || {};
-            return c.day === dayKey() ? (c.counts || {}) : {};
-        } catch { return {}; }
-    };
-    function setStapleCount(gkey, n, busy) {
-        const counts = readCounts();
-        counts[gkey] = { n, busy: !!busy };
-        try { localStorage.setItem(COUNTS_KEY, JSON.stringify({ day: dayKey(), counts })); } catch {}
-    }
-    // Entries were a bare number before busy became a modifier.
-    const countOf = (gkey) => {
-        const v = readCounts()[gkey];
-        if (v === undefined) return null;
-        return (typeof v === 'object') ? v : { n: v, busy: false };
+    const wasDoneToday = (t) => {
+        if (!t.lastCompleted) return false;
+        const a = new Date(t.lastCompleted), b = new Date();
+        return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     };
 
-    // Staples merged by group label — one row per physical batch.
-    function stapleGroups() {
-        const map = readStaples();
-        const out = new Map();
-        Object.keys(map).forEach(k => {
-            const st = normStaple(k, map[k]);
-            const { spec, section } = splitStaple(st.name);
-            if (!section) return;
-            const gkey = (st.group || st.name).toLowerCase().trim();
-            if (!out.has(gkey)) {
-                out.set(gkey, { gkey, label: st.group || spec, section,
-                                size: st.size, par: st.par, parBusy: st.parBusy, members: [] });
-            }
-            const g = out.get(gkey);
-            g.members.push({ key: k, name: st.name, spec, section });
-            // Grouped members should agree; take the largest par stated by any.
-            g.par = Math.max(g.par, st.par || 0);
-            g.parBusy = Math.max(g.parBusy, st.parBusy || 0);
-            if (!g.size && st.size) g.size = st.size;
-        });
-        return [...out.values()];
-    }
-
-    // The staple group a live task belongs to, if any.
-    function stapleGroupFor(t) {
-        const k = stapleKey(t);
-        return stapleGroups().find(g => g.members.some(m => m.key === k)) || null;
-    }
-    // Groups with nothing on the board tonight, as their own rows.
-
-    function ghostStaples() {
-        const have = new Set((opsData.prep || []).map(t => stapleKey(t)));
-        const counts = readCounts();
-        return stapleGroups()
-            .filter(g => !g.members.some(m => have.has(m.key)))
-            .map(g => ({ __ghost: true, __group: g,
-                         __count: (g.gkey in counts) ? counts[g.gkey] : null,
-                         text: g.members[0].name, linkedSpec: g.members[0].spec,
-                         linkedSection: g.section, kind: 'batch' }));
-    }
-
+    // --- PREP SECTION GROUPING ---
     // A task's group is its linked section. Hand-typed batches have no link and
     // land in a plain BATCHES bucket so nothing goes missing.
     const prepGroupOf = (t) => {
@@ -3871,7 +3758,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Signature / Twist / Classic — how the menu is grouped in the list.
     const DRINK_TYPE_KEY = 'codex_drink_types_v1';
     const DRINK_TYPES = ['signature', 'twist', 'classic'];
-    const DRINK_TYPE_LABELS = { signature: 'SIGNATURE', twist: 'TWISTS', classic: 'CLASSICS' };
+    const DRINK_TYPE_LABELS = { signature: 'SIGNATURE', twist: 'CLASSICS WITH TWISTS', classic: 'CLASSICS' };
     function loadDrinkTypes() {
         try { return JSON.parse(localStorage.getItem(DRINK_TYPE_KEY)) || {}; } catch { return {}; }
     }
@@ -4056,15 +3943,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!container) return;
         container.innerHTML = '';
 
-        // Calculate and Update Dashboard Progress (opening + closing only — PREP is shift-flexible)
-        const sopCategories = ['opening', 'closing'];
+        // Progress follows the board you actually work: every PREP task, plus the
+        // UPKEEP that is due now or was done today. Upkeep that is not due for
+        // three weeks is not tonight's job, so it stays out of the denominator —
+        // but one completed today stays in, or finishing it would shrink the
+        // total instead of moving the bar.
         let totalDaily = 0;
         let completedDaily = 0;
-        sopCategories.forEach(cat => {
-            if (opsData[cat]) {
-                totalDaily += opsData[cat].length;
-                completedDaily += opsData[cat].filter(t => t.completed).length;
-            }
+        (opsData.prep || []).forEach(t => {
+            totalDaily++;
+            if (isPrepTaskDone(t)) completedDaily++;
+        });
+        (opsData.periodic || []).forEach(t => {
+            const due = isUpkeepDue(t), today = wasDoneToday(t);
+            if (!due && !today) return;
+            totalDaily++;
+            if (today && !due) completedDaily++;
         });
         const progressPercent = totalDaily === 0 ? 0 : Math.round((completedDaily / totalDaily) * 100);
         
@@ -4125,7 +4019,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             // PREP: grouped — BATCHES first, then MISE; within each group completed sinks, uncompleted keep drag order
             const groupRank = (t) => (t.kind === 'mise' ? 1 : 0);
-            sortedTasks = [...tasks, ...ghostStaples()].map((t, i) => ({...t, originalIndex: i}))
+            sortedTasks = [...tasks].map((t, i) => ({...t, originalIndex: i}))
                                       .sort((a, b) => {
                                           if (groupRank(a) !== groupRank(b)) return groupRank(a) - groupRank(b);
                                           // Within batches, keep each linked section contiguous.
@@ -4135,7 +4029,6 @@ document.addEventListener('DOMContentLoaded', () => {
                                               if (ra !== rb) return ra - rb;
                                               return ga.localeCompare(gb);
                                           }
-                                          if (!!a.__ghost !== !!b.__ghost) return a.__ghost ? 1 : -1;
                                           if (a.completed !== b.completed) return a.completed ? 1 : -1;
                                           // Urgent beats everything else in the group
                                           if (!!a.urgent !== !!b.urgent) return a.urgent ? -1 : 1;
@@ -4354,7 +4247,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (openPrepGroups.has(grp)) return false;
             const members = all.filter(x => prepGroupOf(x) === grp);
             if (members.length < COLLAPSE_MIN) return false;
-            if (isStaple(t) || t.urgent || t.completed) return false;
+            if (t.urgent || t.completed) return false;
             if ((t.made || 0) > 0) return false;
             // Always keep the top of the section visible. Batches are sorted by
             // qty, so these are the biggest jobs — collapsing to a bare header
@@ -4362,123 +4255,6 @@ document.addEventListener('DOMContentLoaded', () => {
             const pos = members.findIndex(x => x.taskId === t.taskId && x.text === t.text);
             return pos >= COLLAPSE_KEEP;
         }
-        // The HAVE strip: one tap records what is in the fridge AND sets the qty
-        // to the shortfall. Chips run to the busy par; BUSY re-reckons against it.
-        function stapleStripHtml(g) {
-            const c = countOf(g.gkey);
-            const atPar = !!c && c.n >= (c.busy ? g.parBusy : g.par);
-            let chips = '<span class="staple-have">HAVE</span>';
-            for (let i = 0; i <= g.parBusy; i++) {
-                chips += `<button class="staple-chip${c && c.n === i ? ' on' : ''}${i === g.par ? ' parmark' : ''}" data-n="${i}">${i}</button>`;
-            }
-            chips += `<button class="staple-busy${c && c.busy ? ' on' : ''}">BUSY</button>`;
-            if (atPar) chips += `<span class="staple-atpar">AT PAR</span>`;
-            return `<div class="staple-strip${atPar ? ' atpar' : ''}${c ? ' counted' : ''}">${chips}</div>`;
-        }
-
-        // Wire a strip that is already in the DOM.
-        function bindStapleStrip(scope, g) {
-            const apply = (n, busy) => {
-                setStapleCount(g.gkey, n, busy);
-                const target = Math.max(0, (busy ? g.parBusy : g.par) - n);
-                const keys = new Set(g.members.map(m => m.key));
-                const existing = (opsData.prep || []).find(t => keys.has(stapleKey(t)));
-                if (target === 0) {
-                    // At par: nothing to make. Leave any existing task alone rather
-                    // than silently deleting work someone already started.
-                    saveOps();
-                } else if (existing) {
-                    existing.qty = target;          // bump, never duplicate
-                    existing.completed = false;
-                    saveOps();
-                } else {
-                    commitPrepTask({ text: g.members[0].name, linkedSpec: g.members[0].spec,
-                                     linkedSection: g.section, qty: target });
-                    return;                          // commitPrepTask re-renders
-                }
-                renderOpsList();
-            };
-            scope.querySelectorAll('.staple-chip').forEach(el => el.addEventListener('click', (e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                apply(parseInt(el.getAttribute('data-n')), (countOf(g.gkey) || {}).busy);
-            }));
-            const b = scope.querySelector('.staple-busy');
-            if (b) b.addEventListener('click', (e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                const c = countOf(g.gkey);
-                if (!c) return;                      // nothing counted yet
-                apply(c.n, !c.busy);
-            });
-        }
-
-        function buildStapleRow(taskObj) {
-            const g = taskObj.__group;
-            const c = countOf(g.gkey);
-            const row = document.createElement('div');
-            row.className = 'ops-row ops-staple-card sec-' + prepGroupOf(taskObj).toLowerCase().replace(/[^a-z]+/g, '-')
-                          + (c ? ' counted' : '');
-            row.innerHTML = `<div class="staple-head">`
-                + `<div class="staple-namewrap"><span class="staple-name">${g.label}</span>`
-                + (g.members.length > 1 ? `<div class="staple-serves">serves ${g.members.map(m => m.spec).join(' \u00b7 ')}</div>` : '')
-                + stapleStripHtml(g)
-                + `</div><button class="row-more staple-more" aria-label="Staple actions">\u22ef</button></div>`;
-            row.querySelector('.staple-more').addEventListener('click', (e) => {
-                e.stopPropagation();
-                openStapleActions(g);
-            });
-            bindStapleStrip(row, g);
-            return row;
-        }
-
-        function openStapleActions(g) {
-            triggerHaptic('medium');
-            const others = stapleGroups().filter(x => x.gkey !== g.gkey);
-            openSelectModal('STAPLE', [
-                { label: 'Set par', value: 'par' },
-                { label: 'Set bottle size', value: 'size' },
-                { label: 'Group with another batch', value: 'group' },
-                { label: 'Unmark staple', value: 'unmark' }
-            ], (val) => {
-                if (val === 'par') {
-                    openNumberModal('NORMAL PAR', g.par, 'bottles', (n) => {
-                        g.members.forEach(m => setStapleField(m.key, { par: n }));
-                        openNumberModal('BUSY PAR', Math.max(g.parBusy, n), 'bottles', (b) => {
-                            g.members.forEach(m => setStapleField(m.key, { parBusy: Math.max(b, n) }));
-                            renderOpsList();
-                        });
-                    });
-                } else if (val === 'size') {
-                    openSelectModal('BOTTLE SIZE',
-                        [{ label: '1L', value: '1L' }, { label: '700ml', value: '700ml' }, { label: '500ml', value: '500ml' }],
-                        (sz) => { g.members.forEach(m => setStapleField(m.key, { size: sz })); renderOpsList(); },
-                        { placeholder: 'Other size…', onSubmit: (txt) => {
-                            g.members.forEach(m => setStapleField(m.key, { size: txt })); renderOpsList(); } });
-                } else if (val === 'group') {
-                    if (!others.length) return openAlertModal({ title: 'NOTHING TO GROUP', message: 'There is only one staple batch.' });
-                    openSelectModal('SAME BATCH AS…', others.map(o => ({ label: o.label, value: o.gkey })), (gk) => {
-                        const target = others.find(o => o.gkey === gk);
-                        // One shared label across both sets of members is what makes
-                        // them a single row. No ids to go stale.
-                        openSelectModal('BATCH NAME', [
-                            { label: g.label, value: g.label }, { label: target.label, value: target.label }
-                        ], (label) => {
-                            [...g.members, ...target.members].forEach(m => setStapleField(m.key, { group: label }));
-                            renderOpsList();
-                        }, { placeholder: 'Or type a name…', onSubmit: (txt) => {
-                            [...g.members, ...target.members].forEach(m => setStapleField(m.key, { group: txt }));
-                            renderOpsList(); } });
-                    });
-                } else if (val === 'unmark') {
-                    const map = readStaples();
-                    g.members.forEach(m => delete map[m.key]);
-                    writeStaples(map);
-                    renderOpsList();
-                }
-            });
-        }
-
         function makePrepHeader(label, members) {
             const header = document.createElement('div');
             header.className = 'ops-prep-section grp-' + label.toLowerCase().replace(/[^a-z]+/g, '-');
@@ -4515,18 +4291,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isPrep) {
                 const grp = prepGroupOf(taskObj);
                 if (grp !== lastPrepGroup) {
-                    const members = sortedTasks.filter(t => prepGroupOf(t) === grp && !t.__ghost);
+                    const members = sortedTasks.filter(t => prepGroupOf(t) === grp);
                     container.appendChild(makePrepHeader(grp, members));
                     lastPrepGroup = grp;
                 }
-                // Long sections hide their non-staples, but never anything you
-                // are actually working on.
+                // Long sections hide their tail, but never anything you are
+                // actually working on.
                 if (prepGroupHidden(taskObj, sortedTasks)) return;
-            }
-
-            if (taskObj.__ghost) {
-                container.appendChild(buildStapleRow(taskObj));
-                return;
             }
 
             const subCount = (taskObj.subtasks || []).length;
@@ -4573,14 +4344,6 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isPrep && isLinked && taskObj.lastCompleted) {
                 labelHtml += `<div class="ops-time-tag">Last batched: ${formatDate(taskObj.lastCompleted)}</div>`;
             }
-            // A staple carries its par on the row itself — the par panel is not a
-            // fallback for an empty board, it is how a staple always reads.
-            const stapleG = isPrep ? stapleGroupFor(taskObj) : null;
-            if (stapleG) {
-                if (stapleG.members.length > 1) {
-                    labelHtml += `<div class="staple-serves">serves ${stapleG.members.map(m => m.spec).join(' \u00b7 ')}</div>`;
-                }
-            }
             
             html += `<span class="ops-text" style="flex:1;">${labelHtml}</span>`;
             
@@ -4609,13 +4372,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 html += `<div class="ops-batch-card"></div>`;
             }
             row.innerHTML = html;
-
-            if (stapleG) {
-                row.classList.add('has-staple');
-                const main = row.querySelector('.ops-row-main');
-                if (main) main.insertAdjacentHTML('afterend', stapleStripHtml(stapleG));
-                bindStapleStrip(row, stapleG);
-            }
 
             // populate subtask block (always — empty block just shows "+ add step" when expanded)
             buildSubtaskBlock(row.querySelector('.ops-subtasks'), row, activeOpsCategory, taskObj.originalIndex);
@@ -4991,7 +4747,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         // "How many" is the chip, "all made" is swipe-right — no menu duplicates.
                         if ((taskObj.made || 0) > 0) actions.push({ label: 'Reset progress', value: 'reset-made' });
                     }
-                    if (isPrep) actions.push({ label: isStaple(taskObj) ? 'Unmark staple' : 'Mark as staple', value: 'toggle-staple' });
                     if (isPrep) actions.push({ label: 'Add to Restock', value: 'to-restock' });
                     if (isPrep) actions.push({ label: taskObj.kind === 'mise' ? 'Move to batches' : 'Move to mise', value: 'move-kind' });
                     if (isPrep && isLinked) actions.push({ label: 'Batch bottle size', value: 'batch-size' });
@@ -5066,9 +4821,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             saveOps();
                             renderOpsList();
                             showToast(t.urgent ? 'Marked urgent' : 'Urgent cleared');
-                        } else if (val === 'toggle-staple') {
-                            toggleStaple(taskObj);
-                            renderOpsList();
+
                         } else if (val === 'to-restock') {
                             setTimeout(() => openRestockPicker(activeOpsCategory, taskObj.originalIndex), 350);
                         } else if (val === 'move-kind') {
@@ -5293,7 +5046,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loadOps();
     dedupePrepTasks();
-    seedStaples();
     renderOpsList();
     ensureDeviceName();
     pullOpsFromCloud();   // reconcile with the sheet; local render already happened
@@ -5340,14 +5092,35 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (opsTabVisible()) startOpsPolling();
 
+    // PREP and UPKEEP are the board. OPEN, CLOSE and RESTOCK are kept whole —
+    // tasks, data and sync untouched — just moved off the row behind the ⋯.
+    const SHELVED_CATS = [
+        { label: 'Opening routine', value: 'opening' },
+        { label: 'Closing routine', value: 'closing' },
+        { label: 'Restock',         value: 'restock' }
+    ];
+    function setOpsCategory(cat) {
+        activeOpsCategory = cat;
+        document.querySelectorAll('.ops-pill').forEach(p =>
+            p.classList.toggle('active', p.getAttribute('data-val') === cat));
+        const more = document.getElementById('ops-more-pill');
+        if (more) {
+            const shelved = SHELVED_CATS.find(c => c.value === cat);
+            more.classList.toggle('active', !!shelved);
+            more.textContent = shelved ? shelved.label.toUpperCase().replace(' ROUTINE', '') : '⋯';
+        }
+        renderOpsList();
+    }
     document.querySelectorAll('.ops-pill').forEach(pill => {
-        pill.addEventListener('click', (e) => {
+        pill.addEventListener('click', () => {
             triggerHaptic('light');
-            document.querySelectorAll('.ops-pill').forEach(p => p.classList.remove('active'));
-            pill.classList.add('active');
-            activeOpsCategory = pill.getAttribute('data-val');
-            renderOpsList();
+            setOpsCategory(pill.getAttribute('data-val'));
         });
+    });
+    const opsMorePill = document.getElementById('ops-more-pill');
+    if (opsMorePill) opsMorePill.addEventListener('click', () => {
+        triggerHaptic('light');
+        openSelectModal('MORE LISTS', SHELVED_CATS, (cat) => setOpsCategory(cat));
     });
 
     // --- PREP ADD SHEET (type-first, suggestions from Codex sub-batches + past entries, qty parsing) ---

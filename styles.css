@@ -307,6 +307,9 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .ops-subtask-del { color: var(--text-muted); font-size: 1.1rem; padding: 0 6px; cursor: pointer; flex-shrink: 0; }
 .ops-subtask-edit { color: var(--nodee-gold); font-size: 0.85rem; padding: 0 6px; cursor: pointer; flex-shrink: 0; opacity: 0.7; }
 .ops-pill-prep { padding: 14px 0; font-size: 0.95rem; letter-spacing: 2px; font-weight: 800; }
+/* The ⋯ holds the lists that are kept but not used day to day. */
+.ops-more-pill { flex: 0 0 52px; padding: 14px 0; font-size: 1.05rem; letter-spacing: 0; font-weight: 800; color: var(--text-muted); }
+.ops-more-pill.active { font-size: 0.72rem; letter-spacing: 1.5px; flex: 0 0 auto; padding: 14px 14px; }
 .ops-subtask-input { flex: 1; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 8px; padding: 6px 10px; color: var(--text-main); font-size: 0.82rem; }
 .ops-subtask-add { display: flex; align-items: center; gap: 6px; padding: 8px 0 2px; color: var(--text-muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.5px; cursor: pointer; }
 .ops-subtask-add:active { color: var(--nodee-gold); }
@@ -517,25 +520,6 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .ops-prep-section.grp-juice-batch { color: var(--juice-glow); border-bottom-color: rgba(158,196,168,0.3); }
 .ops-prep-section.grp-clarified-batch { color: var(--magenta-glow); border-bottom-color: rgba(176,106,139,0.3); }
 .ops-prep-section.grp-mise { color: var(--mixer-fizz); border-bottom-color: rgba(155,138,196,0.3); }
-/* Staples: a batch that must not run out. The HAVE strip sits on the row. */
-.ops-staple-card { border-style: dashed !important; padding: 11px 12px; }
-.ops-staple-card:not(.counted) { opacity: 0.62; }
-.staple-head { display: flex; align-items: flex-start; gap: 10px; }
-.staple-namewrap { flex: 1; min-width: 0; }
-.staple-name { font-size: 0.88rem; }
-.staple-more { flex-shrink: 0; }
-.staple-serves { font-size: 0.6rem; color: #4a4a4a; margin-top: 2px; }
-.staple-strip { display: flex; align-items: center; gap: 5px; padding: 0 12px 11px 12px; }
-.ops-staple-card .staple-strip { padding: 7px 0 0 0; }
-.staple-strip.counted { opacity: 1; }
-.staple-have { font-size: 0.5rem; letter-spacing: 1.5px; color: #4a4a4a; font-weight: 900; margin-right: 1px; }
-.staple-chip { flex: 1; min-width: 0; max-width: 46px; padding: 6px 0; background: none; border: 1px solid rgba(255,255,255,0.08); border-radius: 7px; color: #6a6a6a; font-size: 0.72rem; cursor: pointer; }
-.staple-chip.parmark { border-bottom-color: rgba(158,196,168,0.45); }
-.staple-chip.on { background: rgba(158,196,168,0.16); border-color: rgba(158,196,168,0.6); color: var(--juice-glow); font-weight: 700; }
-.staple-busy { padding: 6px 9px; background: none; border: 1px solid rgba(255,255,255,0.08); border-radius: 7px; color: #4a4a4a; font-size: 0.5rem; letter-spacing: 1.2px; font-weight: 900; cursor: pointer; flex-shrink: 0; }
-.staple-busy.on { border-color: rgba(229,177,93,0.55); color: var(--amber-glow); }
-.staple-atpar { font-size: 0.48rem; letter-spacing: 1.2px; font-weight: 900; color: var(--done-green); flex-shrink: 0; }
-.staple-strip.atpar .staple-chip.on { background: rgba(111,191,139,0.16); border-color: rgba(111,191,139,0.55); color: var(--done-green); }
 .ops-row.sec-juice-batch .ops-text { color: var(--juice-glow); }
 .ops-row.sec-clarified-batch .ops-text { color: var(--magenta-glow); }
 .ops-row.sec-mise .ops-text { color: var(--mixer-fizz); }
