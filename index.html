@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="icon-512.png">
     <link rel="apple-touch-icon" href="icon-512.png">
     
-    <link rel="stylesheet" href="styles.css?v=111">
+    <link rel="stylesheet" href="styles.css?v=112">
 </head>
 <body>
     <div id="loader" class="loader-overlay"><span class="loader-text">SYNCING CODEX...</span></div>
@@ -107,7 +107,7 @@
                 </div>
                 <div id="ops-sync-badge" class="ops-sync-badge"></div>
                 <div style="height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden;">
-                    <div id="ops-progress-fill" style="height: 100%; background: #D4AF37; width: 0%; transition: width 0.5s ease; border-radius: 4px;"></div>
+                    <div id="ops-progress-fill" style="height: 100%; width: 0%; transition: width 0.5s ease, background 0.3s ease; border-radius: 4px;"></div>
                 </div>
             </div>
 
@@ -115,7 +115,6 @@
                 <div class="ops-track">
                     <button class="mod-pill ops-pill ops-pill-prep active" data-val="prep">PREP</button>
                     <button class="mod-pill ops-pill ops-pill-prep" data-val="periodic">UPKEEP</button>
-                    <button class="mod-pill ops-pill ops-more-pill" id="ops-more-pill" aria-label="More lists">&#8943;</button>
                 </div>
             </div>
             
@@ -124,7 +123,6 @@
 
             <button id="ops-add-btn" class="builder-add-ing" style="margin-top: 20px;">＋ ADD TASK</button>
             
-            <button id="ops-reset-btn" class="end-shift-btn">END SHIFT</button>
             </div>
         </section>
 
@@ -210,6 +208,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=111"></script>
+    <script src="app.js?v=112"></script>
 </body>
 </html>

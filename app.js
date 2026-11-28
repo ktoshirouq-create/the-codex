@@ -197,6 +197,32 @@ document.addEventListener('DOMContentLoaded', () => {
         pushSheetState();
     }
 
+    // One section, from its own header.
+    function openClearSection(group) {
+        const inGroup = (opsData.prep || []).filter(t => prepGroupOf(t) === group);
+        const done = inGroup.filter(t => t.completed || (t.made || 0) >= (t.qty || 1));
+        const opts = [];
+        if (done.length) opts.push({ label: `Clear what's done \u00b7 ${done.length}`, value: 'done' });
+        opts.push({ label: `Clear the whole section \u00b7 ${inGroup.length}`, value: 'all' });
+        openSelectModal(group, opts, (val) => {
+            if (val === 'done') {
+                const ids = new Set(done.map(t => t.taskId));
+                clearPrep(t => ids.has(t.taskId));
+            } else {
+                clearPrep(t => prepGroupOf(t) === group);
+            }
+        });
+    }
+
+    function clearPrep(predicate) {
+        const before = (opsData.prep || []).length;
+        opsData.prep = (opsData.prep || []).filter(t => !predicate(t));
+        const gone = before - opsData.prep.length;
+        saveOps();
+        renderOpsList();
+        if (gone) showToast(`Cleared ${gone} task${gone === 1 ? '' : 's'}`);
+    }
+
     // --- SHEET DISMISSAL ---
     // Every sheet closes by tapping the dimmed backdrop or with the Android back
     // gesture. Back pushes a history entry so it pops the sheet instead of
@@ -629,6 +655,25 @@ document.addEventListener('DOMContentLoaded', () => {
     let vaultFilter = 'all';
     let vaultQuery = '';
 
+    // The way back for anything taken off the menu. Last row, out of the way,
+    // only there when something is actually hidden.
+    function appendOffMenuRow(list, offMenu) {
+        if (!offMenu || !offMenu.length) return;
+        const row = document.createElement('div');
+        row.className = 'off-menu-row';
+        row.innerHTML = `<span>Off menu</span><span class="om-n">${offMenu.length}</span>`;
+        row.addEventListener('click', () => {
+            triggerHaptic('light');
+            openSelectModal('OFF MENU', offMenu.map(n => ({ label: n, value: n })), (name) => {
+                toggleHiddenSpec(name);
+                renderVault();
+                if (typeof renderOpsList === 'function') renderOpsList();
+                showToast(`${name} back on the menu`);
+            });
+        });
+        list.appendChild(row);
+    }
+
     function renderVault() {
         const list = document.getElementById('managed-vault-list');
         if (!list) return;
@@ -662,11 +707,15 @@ document.addEventListener('DOMContentLoaded', () => {
             standalones = [];
         }
         else if (vaultFilter === 'batches') { mains = []; }
+        const offMenu = specs.filter(s => !s.includes(' — ') && isHiddenSpec(s));
+        mains = mains.filter(n => !isHiddenSpec(n));
         mains = mains.filter(matchesQuery);
         standalones = standalones.filter(matchesQuery);
         const orphans = (vaultFilter === 'batches' || vaultFilter === 'mocktails' || vaultFilter === 'u21') ? [] :
             specs.filter(s => s.includes(' — ') && !isStandaloneName(s)
                 && !specs.some(m => !m.includes(' — ') && s.startsWith(m + ' — ')))
+                 // a batch whose drink is off the menu goes with it
+                 .filter(s => !isHiddenSpec(s.slice(0, s.lastIndexOf(' — '))))
                  .filter(matchesQuery);
         // Standalone batches aren't used in practice — keep them out of the list
         standalones = [];
@@ -684,6 +733,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Filter/search produced nothing (the vault itself isn't empty)
         if (toRender.length === 0) {
             list.innerHTML = `<div class="empty-state"><p>Nothing matches.</p><span>${q ? 'Try a different search term.' : 'No specs in this category yet.'}</span></div>`;
+            appendOffMenuRow(list, offMenu);
             return;
         }
 
@@ -807,6 +857,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             list.appendChild(vItem);
         });
+        appendOffMenuRow(list, offMenu);
         // Auto-seed the shelf data layer (UI removed; data powers autocomplete + category overrides)
         if (typeof autoSeedShelf === 'function') autoSeedShelf();
         if (typeof renderShelf === 'function') renderShelf();
@@ -836,7 +887,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const PREP_BASE_KEY = 'codex_prep_base_v1';  // last picked base amount, per device
 
     const SEED_PREPS = [
-        { id: 'p_demerara', name: 'Demerara Syrup', order: 1, brix: 60, baseIdx: 0, baseDefault: 1000,
+        { id: 'p_demerara', name: 'Demerara Syrup', order: 1, brix: 60, baseBrix: 100, baseIdx: 0, baseDefault: 1000,
           parts: [{ amt: 1500, unit: 'g', ing: 'Demerara sugar' }, { amt: 1000, unit: 'g', ing: 'Hot water' }],
           method: 'Hot water from the tap, stir until fully dissolved.' },
         { id: 'p_honey', name: 'Honey Syrup', order: 2, brix: 65.5, baseBrix: 80, baseIdx: 0, baseDefault: 1000,
@@ -909,12 +960,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Everything the expanded row shows, derived from one number: how much base
     // you have. Locked parts do not scale.
+    // base:water = X:1  ->  Bx = baseBrix * X/(X+1);  and back again.
+    const ratioToBx = (X, bb) => bb * X / (X + 1);
+    const bxToRatio = (bx, bb) => 1 / ((bb / bx) - 1);
+    const r1 = (n) => Math.round(n * 10) / 10;
+    // A nudge applies to the batch in front of you, not to the house spec — the
+    // spec only moves when you say so.
+    const prepOverride = new Map();   // id -> effective Bx for this batch
+    const prepMode = new Map();       // id -> 'brix' | 'ratio'
+    const effBrix = (p) => prepOverride.has(p.id) ? prepOverride.get(p.id) : p.brix;
+    const specMode = (p) => prepMode.get(p.id) || 'brix';
+
     function computePrep(p, baseAmt) {
         const bp = basePart(p);
         const rows = [];
         let total = 0;
-        if (p.baseBrix && p.brix) {
-            const water = baseAmt * ((p.baseBrix / p.brix) - 1);
+        if (p.baseBrix && effBrix(p)) {
+            const water = baseAmt * ((p.baseBrix / effBrix(p)) - 1);
             rows.push({ ing: bp.ing, txt: fmtG(baseAmt, bp.unit), base: true });
             rows.push({ ing: 'Water to add', txt: fmtG(water, 'g') });
             total = baseAmt + water;
@@ -970,6 +1032,65 @@ document.addEventListener('DOMContentLoaded', () => {
         list.appendChild(add);
     }
 
+    // The readout is the control. Bright is what you are working to, grey is what
+    // falls out of it — tap to swap which leads, tap the bright number to change it.
+    function specPillHtml(p) {
+        if (!p.baseBrix || !effBrix(p)) return '';
+        const bx = effBrix(p), X = bxToRatio(bx, p.baseBrix);
+        const ratioLed = specMode(p) === 'ratio';
+        const drift = Math.abs(bx - p.brix) > 0.05;
+        return `<div class="pz-spec${drift ? ' touched' : ''}">`
+             + `<button class="pz-lead">${ratioLed ? r1(X) + ' : 1' : r1(bx) + ' Bx'}</button>`
+             + `<span class="pz-dot">·</span>`
+             + `<span class="pz-drv">${ratioLed ? r1(bx) + ' Bx' : r1(X) + ' : 1'}</span>`
+             + `<span class="pz-swap">\u21C4</span></div>`
+             + `<div class="pz-specedit hidden">`
+             + `<input type="number" inputmode="decimal" class="pz-specin" value="${ratioLed ? r1(X) : r1(bx)}">`
+             + `<button class="pz-specset">SET</button></div>`
+             + (drift ? `<button class="pz-savespec">SAVE AS NEW DEFAULT \u00b7 spec is ${r1(p.brix)} Bx</button>` : '');
+    }
+
+    function bindSpecPill(body, p, draw) {
+        const pill = body.querySelector('.pz-spec');
+        if (!pill) return;
+        pill.addEventListener('click', (e) => {
+            if (e.target.classList.contains('pz-lead')) return;
+            triggerHaptic('light');
+            prepMode.set(p.id, specMode(p) === 'ratio' ? 'brix' : 'ratio');
+            draw();
+        });
+        body.querySelector('.pz-lead').addEventListener('click', (e) => {
+            e.stopPropagation();
+            triggerHaptic('light');
+            const ed = body.querySelector('.pz-specedit');
+            ed.classList.toggle('hidden');
+            if (!ed.classList.contains('hidden')) ed.querySelector('.pz-specin').focus();
+        });
+        const set = () => {
+            const v = parseFloat(body.querySelector('.pz-specin').value);
+            if (!(v > 0)) return;
+            triggerHaptic('light');
+            const bx = specMode(p) === 'ratio' ? ratioToBx(v, p.baseBrix) : v;
+            if (bx <= 0 || bx >= p.baseBrix) return;   // a syrup cannot be sweeter than its base
+            prepOverride.set(p.id, bx);
+            draw();
+        };
+        body.querySelector('.pz-specset').addEventListener('click', set);
+        body.querySelector('.pz-specin').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); set(); }
+        });
+        const save = body.querySelector('.pz-savespec');
+        if (save) save.addEventListener('click', () => {
+            triggerHaptic('heavy');
+            p.brix = r1(effBrix(p));
+            prepOverride.delete(p.id);
+            prepsData[p.id] = p;
+            savePreps();
+            renderPreps();
+            showToast(`${p.name} spec is now ${r1(p.brix)} Bx`);
+        });
+    }
+
     function buildPrepBody(p) {
         const body = document.createElement('div');
         body.className = 'pz-body';
@@ -989,9 +1110,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="number" inputmode="decimal" class="pz-otherin" placeholder="${bp.unit || 'g'}" value="${chips.some(c => Math.abs(c - baseAmt) < 0.01) ? '' : Math.round(baseAmt)}">
                     <button class="pz-otherset">SET</button>
                 </div>
+                ${specPillHtml(p)}
                 <div class="pz-baseline">YOU HAVE ${fmtAmt(baseAmt, bp.unit)} ${String(bp.ing || '').toUpperCase()}</div>
                 ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${r.txt}</b></div>`).join('')}
-                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${fmtG(total, basePart(p).unit === 'ml' ? 'ml' : 'g')}${p.brix ? ' · ' + p.brix + ' Bx' : ''}</b></div>` : ''}
+                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${fmtG(total, basePart(p).unit === 'ml' ? 'ml' : 'g')}${effBrix(p) ? ' · ' + r1(effBrix(p)) + ' Bx' : ''}</b></div>` : ''}
                 ${p.method ? `<div class="prep-method">${p.method}</div>` : ''}
                 ${p.brix ? `<button class="pz-fixbtn">MEASURE &amp; FIX</button><div class="pz-fix hidden">
                     <div class="pz-fixrow"><span>Batch weight</span><input type="number" inputmode="decimal" class="pz-fixwt" placeholder="g" value="${total != null ? Math.round(total) : ''}"></div>
@@ -999,6 +1121,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="pz-fixout"></div></div>` : ''}
                 <div class="pz-acts"><button class="pz-act pz-edit">EDIT</button><button class="pz-act pz-del">DELETE</button></div>`;
 
+            bindSpecPill(body, p, draw);
             body.querySelectorAll('.pz-chip[data-amt]').forEach(c => c.addEventListener('click', () => {
                 triggerHaptic('light');
                 baseAmt = parseFloat(c.getAttribute('data-amt'));
@@ -1040,7 +1163,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (!(cur > 0)) { out.innerHTML = ''; return; }
-                const target = p.brix;
+                const target = effBrix(p);
                 if (Math.abs(cur - target) < 0.05) {
                     out.innerHTML = `<div class="ir tot"><span>ON TARGET</span><b>${target} Bx</b></div>`;
                 } else if (cur > target) {
@@ -2776,6 +2899,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <button class="action-sheet-btn" data-action="rename">RENAME</button>
                     <button class="action-sheet-btn" data-action="set-type">SET TYPE</button>
                     <button class="action-sheet-btn" data-action="u21">ADD 18+ VERSION</button>
+                    <button class="action-sheet-btn" data-action="offmenu">TAKE OFF MENU</button>
                     <button class="action-sheet-btn action-sheet-danger" data-action="delete">DELETE</button>
                     <button class="action-sheet-btn action-sheet-cancel" data-action="cancel">CANCEL</button>
                 </div>
@@ -2820,6 +2944,13 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 } else renameSpec(cocktailName);
             }
+            else if (action === 'offmenu' && cocktailName) {
+                const wasHidden = isHiddenSpec(cocktailName);
+                toggleHiddenSpec(cocktailName);
+                renderVault();
+                if (typeof renderOpsList === 'function') renderOpsList();
+                showToast(wasHidden ? `${cocktailName} back on the menu` : `${cocktailName} taken off the menu`);
+            }
             else if (action === 'delete' && cocktailName) deleteSpec(cocktailName);
         });
     }
@@ -2843,6 +2974,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // Deleting from the mocktails view would delete the whole drink — hide it
         const delBtn = sheet.querySelector('[data-action="delete"]');
         if (delBtn) delBtn.classList.toggle('hidden', inMocktails);
+        const offBtn = sheet.querySelector('[data-action="offmenu"]');
+        if (offBtn) {
+            offBtn.innerText = isHiddenSpec(cocktailName) ? 'PUT BACK ON MENU' : 'TAKE OFF MENU';
+            offBtn.classList.toggle('hidden', inMocktails);
+        }
         sheet.classList.remove('hidden');
         pushSheetState();
     };
@@ -3451,7 +3587,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ['batch_sizes', 'codex_batch_sizes_v1'],
         ['batch_yields', 'codex_batch_yields_v1'],
         ['shelf',       'codex_shelf_v1'],
-        ['preps',       'codex_preps_v1']
+        ['preps',       'codex_preps_v1'],
+        ['hidden',      'codex_hidden_v1']
     ];
     const SETTINGS_PUSHED_KEY = 'codex_settings_pushed_v1';   // "scope:entry" -> {sig, ts}
     let settingsPushTimer = null;
@@ -3573,6 +3710,46 @@ document.addEventListener('DOMContentLoaded', () => {
         return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     };
 
+    // --- OFF MENU ---
+    // A drink that comes off the menu should stop cluttering the picker and the
+    // Codex, without losing the recipe. Keyed by the drink, so all of its batches
+    // go with it. Synced — a menu change is a menu change for everyone.
+    const HIDDEN_KEY = 'codex_hidden_v1';
+    const readHidden = () => {
+        try { return JSON.parse(localStorage.getItem(HIDDEN_KEY) || '{}') || {}; } catch { return {}; }
+    };
+    const isHiddenSpec = (name) => !!readHidden()[String(name || '').toLowerCase().trim()];
+    const hiddenSpecNames = () => Object.values(readHidden()).filter(v => typeof v === 'string');
+    function toggleHiddenSpec(name) {
+        const k = String(name || '').toLowerCase().trim();
+        if (!k) return;
+        const map = readHidden();
+        if (map[k]) delete map[k]; else map[k] = name;
+        try { localStorage.setItem(HIDDEN_KEY, JSON.stringify(map)); } catch {}
+        if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
+    }
+
+    // --- ROW SETTLE ---
+    // Ticking a ring changes `completed` and the sort keys, so the row you are
+    // tapping darts out from under your finger and you have to chase it. Hold the
+    // order still while you are working the row, then let it settle into place.
+    const ROW_SETTLE_MS = 3500;
+    let lastPrepOrder = [];
+    const rowFreeze = { until: 0, pos: null, timer: null };
+    function freezeRowOrder() {
+        if (Date.now() >= rowFreeze.until) {
+            rowFreeze.pos = new Map(lastPrepOrder.map((idx, i) => [idx, i]));
+        }
+        rowFreeze.until = Date.now() + ROW_SETTLE_MS;
+        clearTimeout(rowFreeze.timer);
+        rowFreeze.timer = setTimeout(() => {
+            rowFreeze.pos = null;
+            rowFreeze.until = 0;
+            renderOpsList();
+        }, ROW_SETTLE_MS + 50);
+    }
+    const frozenPos = () => (rowFreeze.pos && Date.now() < rowFreeze.until) ? rowFreeze.pos : null;
+
     // --- PREP SECTION GROUPING ---
     // A task's group is its linked section. Hand-typed batches have no link and
     // land in a plain BATCHES bucket so nothing goes missing.
@@ -3640,12 +3817,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const now = new Date();
-        let lastWipeStr = localStorage.getItem('codex_ops_last_wipe');
-        let wipeDate = new Date();
-        wipeDate.setHours(10, 0, 0, 0); 
-
-        if (now.getHours() < 10) wipeDate.setDate(wipeDate.getDate() - 1);
-
         // --- MIGRATIONS (run before wipe so shapes are correct) ---
         let migrated = false;
         // mid -> prep
@@ -3693,20 +3864,8 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (migrated) saveOps();
 
-        // --- DAILY WIPE (SOPs untick, PREP completed-deletes; PERIODIC self-manages via interval, no calendar wipe) ---
-        if (!lastWipeStr || new Date(parseInt(lastWipeStr)) < wipeDate) {
-            ['opening', 'closing'].forEach(cat => {
-                (opsData[cat] || []).forEach(t => {
-                    t.completed = false;
-                    if (Array.isArray(t.subtasks)) t.subtasks.forEach(s => s.done = false);
-                });
-            });
-            if (opsData.prep && opsData.prep.length > 0) {
-                opsData.prep = opsData.prep.filter(t => !t.completed);
-            }
-            localStorage.setItem('codex_ops_last_wipe', Date.now().toString());
-            saveOps();
-        }
+        // No daily wipe. The board only changes when you change it — a ticked row
+        // stays ticked until you clear it, and clearing starts the next shift.
     }
 
     const OPS_BACKUP_KEY = 'codex_ops_backup_v1';
@@ -3934,11 +4093,6 @@ document.addEventListener('DOMContentLoaded', () => {
         // Floating add — the list add button sits below the fold on long lists
         const fab = document.getElementById('ops-fab');
         if (fab) fab.classList.toggle('hidden', !document.getElementById('ops-module')?.classList.contains('active'));
-        // END SHIFT resets the opening/closing checklists — it has no meaning on
-        // the prep board or upkeep, so keep it off those tabs.
-        const endBtn = document.getElementById('ops-reset-btn');
-        if (endBtn) endBtn.classList.toggle('hidden',
-            !(activeOpsCategory === 'opening' || activeOpsCategory === 'closing'));
         const container = document.getElementById('ops-list-container');
         if (!container) return;
         container.innerHTML = '';
@@ -3960,12 +4114,21 @@ document.addEventListener('DOMContentLoaded', () => {
             totalDaily++;
             if (today && !due) completedDaily++;
         });
-        const progressPercent = totalDaily === 0 ? 0 : Math.round((completedDaily / totalDaily) * 100);
+        // Nothing outstanding is a good state, not 0%. An empty board reads as
+        // nothing to do, a finished one as done — neither shows a bare zero.
+        const progressPercent = totalDaily === 0 ? 100 : Math.round((completedDaily / totalDaily) * 100);
+        const allClear = totalDaily === 0;
+        const allDone  = totalDaily > 0 && completedDaily >= totalDaily;
         
         const countEl = document.getElementById('ops-progress-count');
         const fillEl = document.getElementById('ops-progress-fill');
-        if (countEl) countEl.innerText = `${completedDaily}/${totalDaily} (${progressPercent}%)`;
-        if (fillEl) fillEl.style.width = `${progressPercent}%`;
+        if (countEl) countEl.innerText = allClear ? 'NOTHING TO DO'
+                                      : allDone  ? 'ALL DONE'
+                                      : `${completedDaily}/${totalDaily} (${progressPercent}%)`;
+        if (fillEl) {
+            fillEl.style.width = `${progressPercent}%`;
+            fillEl.classList.toggle('done', allClear || allDone);
+        }
 
         const tasks = opsData[activeOpsCategory] || [];
         const isNumberedSop = activeOpsCategory === 'opening' || activeOpsCategory === 'closing';
@@ -4029,6 +4192,14 @@ document.addEventListener('DOMContentLoaded', () => {
                                               if (ra !== rb) return ra - rb;
                                               return ga.localeCompare(gb);
                                           }
+                                          // While settling, keep the order you were just looking at.
+                                          const fz = frozenPos();
+                                          if (fz) {
+                                              const pa = fz.get(a.originalIndex), pb = fz.get(b.originalIndex);
+                                              if (pa !== undefined && pb !== undefined) return pa - pb;
+                                              if (pa !== undefined) return -1;
+                                              if (pb !== undefined) return 1;
+                                          }
                                           if (a.completed !== b.completed) return a.completed ? 1 : -1;
                                           // Urgent beats everything else in the group
                                           if (!!a.urgent !== !!b.urgent) return a.urgent ? -1 : 1;
@@ -4039,6 +4210,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                           }
                                           return 0;
                                       });
+            lastPrepOrder = sortedTasks.map(t => t.originalIndex);
         } else {
             // PERIODIC: uncompleted by days-until-due ascending (most overdue first), completed sink to bottom
             sortedTasks = [...tasks].map((t, i) => ({...t, originalIndex: i}))
@@ -4259,7 +4431,13 @@ document.addEventListener('DOMContentLoaded', () => {
             const header = document.createElement('div');
             header.className = 'ops-prep-section grp-' + label.toLowerCase().replace(/[^a-z]+/g, '-');
             const hidden = (members || []).filter(t => prepGroupHidden(t, members)).length;
-            header.innerHTML = `<span>${label}</span><span class="grp-count">${(members || []).length}</span>`;
+            header.innerHTML = `<button class="grp-name">${label}</button><span class="grp-count">${(members || []).length}</span>`;
+            // Clear where the thing is, rather than hunting a global button.
+            header.querySelector('.grp-name').addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                openClearSection(label);
+            });
             if (hidden > 0 || openPrepGroups.has(label)) {
                 const more = document.createElement('button');
                 more.className = 'grp-more';
@@ -4401,6 +4579,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     // so a half-finished batch reads honestly on the board.
                     if (isPrep && taskObj.kind !== 'mise' && (task.qty || 1) > 1 && !task.completed) {
                         triggerHaptic('light');
+                        freezeRowOrder();
                         task.made = Math.min((task.made || 0) + 1, task.qty || 1);
                         if (task.made >= (task.qty || 1)) {
                             task.completed = true;
@@ -4433,6 +4612,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         renderOpsList();
                     };
                     const isNowComplete = !task.completed;
+                    if (isPrep) freezeRowOrder();
                     task.completed = isNowComplete;
                     // manual completion also marks all subtasks done; unchecking clears them
                     if (Array.isArray(task.subtasks)) task.subtasks.forEach(s => s.done = isNowComplete);
@@ -5092,23 +5272,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     if (opsTabVisible()) startOpsPolling();
 
-    // PREP and UPKEEP are the board. OPEN, CLOSE and RESTOCK are kept whole —
-    // tasks, data and sync untouched — just moved off the row behind the ⋯.
-    const SHELVED_CATS = [
-        { label: 'Opening routine', value: 'opening' },
-        { label: 'Closing routine', value: 'closing' },
-        { label: 'Restock',         value: 'restock' }
-    ];
+    // PREP and UPKEEP are the board. Opening, Closing and Restock keep their tasks
+    // and keep syncing — there is just no way into them from here.
     function setOpsCategory(cat) {
         activeOpsCategory = cat;
         document.querySelectorAll('.ops-pill').forEach(p =>
             p.classList.toggle('active', p.getAttribute('data-val') === cat));
-        const more = document.getElementById('ops-more-pill');
-        if (more) {
-            const shelved = SHELVED_CATS.find(c => c.value === cat);
-            more.classList.toggle('active', !!shelved);
-            more.textContent = shelved ? shelved.label.toUpperCase().replace(' ROUTINE', '') : '⋯';
-        }
         renderOpsList();
     }
     document.querySelectorAll('.ops-pill').forEach(pill => {
@@ -5117,11 +5286,6 @@ document.addEventListener('DOMContentLoaded', () => {
             setOpsCategory(pill.getAttribute('data-val'));
         });
     });
-    const opsMorePill = document.getElementById('ops-more-pill');
-    if (opsMorePill) opsMorePill.addEventListener('click', () => {
-        triggerHaptic('light');
-        openSelectModal('MORE LISTS', SHELVED_CATS, (cat) => setOpsCategory(cat));
-    });
 
     // --- PREP ADD SHEET (type-first, suggestions from Codex sub-batches + past entries, qty parsing) ---
     const PREP_HISTORY_KEY = 'codex_prep_history_v1';
@@ -5129,11 +5293,19 @@ document.addEventListener('DOMContentLoaded', () => {
         try { return JSON.parse(localStorage.getItem(PREP_HISTORY_KEY)) || []; } catch { return []; }
     }
     function pushPrepHistory(entry) {
-        let h = loadPrepHistory().filter(e => e.text.toLowerCase() !== entry.text.toLowerCase());
-        h.unshift({ ...entry, lastUsed: Date.now() });
-        if (h.length > 30) h = h.slice(0, 30);
+        const all = loadPrepHistory();
+        const prev = all.find(e => e.text.toLowerCase() === entry.text.toLowerCase());
+        let h = all.filter(e => e.text.toLowerCase() !== entry.text.toLowerCase());
+        // Carry the count forward — the picker orders by how often you make a
+        // thing, which recency alone never told us.
+        h.unshift({ ...entry, lastUsed: Date.now(), uses: ((prev && prev.uses) || 0) + 1 });
+        if (h.length > 60) h = h.slice(0, 60);
         try { localStorage.setItem(PREP_HISTORY_KEY, JSON.stringify(h)); } catch {}
     }
+    const prepUses = (text) => {
+        const e = loadPrepHistory().find(x => x.text.toLowerCase() === (text || '').toLowerCase());
+        return (e && e.uses) || 0;
+    };
 
     const BATCH_TEXT_RE = /batch|mix|syrup|infus|cordial|shrub|puree|juice/i;
 
@@ -5373,23 +5545,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div id="prep-add-sheet" class="modal-overlay hidden">
                     <div class="prep-sheet">
                         <div class="prep-sheet-head">
-                            <span class="prep-sheet-title">NEW PREP TASK</span>
+                            <span class="prep-sheet-title">PREP BOARD</span>
                             <button class="prep-sheet-x">✕</button>
                         </div>
-                        <div class="prep-input-row">
-                            <input type="text" id="prep-add-input" class="premium-text-input" placeholder="Type task — e.g. 2x sky colada…" autocomplete="off" style="margin-bottom: 0;">
-                            <button id="prep-add-save" class="prep-save-btn">SAVE</button>
-                        </div>
+                        <input type="text" id="prep-add-input" class="premium-text-input" placeholder="Filter, or type a mise task…" autocomplete="off" style="margin-bottom: 0;">
                         <div id="prep-add-sugs"></div>
+                        <div class="prep-add-foot"><button id="prep-add-commit" class="prep-commit-btn" disabled>PICK SOMETHING</button></div>
                     </div>
                 </div>
             `);
             sheet = document.getElementById('prep-add-sheet');
             sheet.addEventListener('click', (e) => { if (e.target === sheet) closePrepAddSheet(); });
             sheet.querySelector('.prep-sheet-x').addEventListener('click', closePrepAddSheet);
-            document.getElementById('prep-add-save').addEventListener('click', () => {
+            document.getElementById('prep-add-commit').addEventListener('click', () => {
                 triggerHaptic('heavy');
-                commitTypedPrepTask();
+                commitPrepPicks();
             });
             const input = document.getElementById('prep-add-input');
             input.addEventListener('input', () => {
@@ -5398,31 +5568,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (s && s._applyKbLift) s._applyKbLift();
             });
             input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') commitTypedPrepTask();
+                if (e.key === 'Enter') commitPrepPicks();
             });
         }
         sheet.classList.remove('hidden');
         pushSheetState();
         bindKeyboardLift(sheet);
+        prepPicks.clear();
+        wipeArmed = false;
         renderPrepSuggestions();
-        setTimeout(() => {
-            document.getElementById('prep-add-input')?.focus();
-            if (sheet._applyKbLift) setTimeout(sheet._applyKbLift, 250);
-        }, 300);
-    }
-
-    // Commit whatever is typed (Enter or SAVE). Honours remembered section choice.
-    function commitTypedPrepTask() {
-        const input = document.getElementById('prep-add-input');
-        if (!input) return;
-        const { qty, query } = parsePrepInput(input.value);
-        if (!query.trim()) return;
-        const clean = capitalize(query.trim());
-        const remembered = recallPrepKind(clean);
-        const isBatchy = remembered ? (remembered === 'batch') : BATCH_TEXT_RE.test(query);
-        const text = (!isBatchy && qty > 1) ? `${qty}x ${clean}` : clean;
-        commitPrepTask({ text, qty: isBatchy ? qty : 1 });
-        closePrepAddSheet();
     }
 
     function closePrepAddSheet() {
@@ -5430,6 +5584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sheet && !sheet.classList.contains('hidden')) { sheet.classList.add('hidden'); sheet.style.paddingBottom = ''; popSheetState(); }
         const input = document.getElementById('prep-add-input');
         if (input) input.value = '';
+        prepPicks.clear();
     }
 
     function parsePrepInput(raw) {
@@ -5438,54 +5593,198 @@ document.addEventListener('DOMContentLoaded', () => {
         return { qty: 1, query: raw || '' };
     }
 
+    // --- PREP PICKER ---
+    // The + sheet is a picker, not a search box: every batch in the Codex with a
+    // stepper, ordered by how often you make it. Typing filters; anything that
+    // matches nothing becomes a mise task. No keyboard needed for a batch.
+    const prepPicks = new Map();          // key -> qty staged in this sheet
+    let wipeArmed = false;                // blank-slate row needs two taps
+
+    const pickKey = (r) => (r.linkedSpec && r.linkedSection)
+        ? `${r.linkedSpec} — ${r.linkedSection}` : r.text;
+
+    // What is already on the board, so a pick bumps instead of duplicating.
+    function prepOnBoard() {
+        const m = new Map();
+        (opsData.prep || []).forEach(t => {
+            const k = (t.linkedSpec && t.linkedSection) ? `${t.linkedSpec} — ${t.linkedSection}` : t.text;
+            m.set(k, t);
+        });
+        return m;
+    }
+
+    function prepPickerRows() {
+        const rows = [];
+        const seen = new Set();
+        Object.keys(recipeVault || {}).forEach(full => {
+            if (!full.includes(' — ')) return;
+            const i = full.lastIndexOf(' — ');
+            const spec = full.slice(0, i), section = full.slice(i + 3);
+            if (!isBatchSection(section)) return;
+            if (isHiddenSpec(spec)) return;              // off menu, off the picker
+            const text = isStandaloneName(full) ? section : full;
+            rows.push({ text, linkedSpec: spec, linkedSection: section,
+                        group: section.toUpperCase().trim(), uses: prepUses(text) });
+            seen.add(text.toLowerCase());
+        });
+        // Mise and anything hand-typed before — these exist only in history.
+        loadPrepHistory().forEach(h => {
+            if (seen.has(h.text.toLowerCase())) return;
+            if (h.linkedSpec && h.linkedSection) return;
+            seen.add(h.text.toLowerCase());
+            rows.push({ text: h.text, group: 'MISE', uses: h.uses || 0 });
+        });
+        return rows;
+    }
+
     function renderPrepSuggestions() {
         const wrap = document.getElementById('prep-add-sugs');
         const input = document.getElementById('prep-add-input');
         if (!wrap || !input) return;
-        const { qty, query } = parsePrepInput(input.value);
-        const q = query.trim().toLowerCase();
+        const q = input.value.trim().toLowerCase();
+        const onBoard = prepOnBoard();
         wrap.innerHTML = '';
 
-        const history = loadPrepHistory();
-        let rows = [];
+        const rows = prepPickerRows()
+            .filter(r => !q || r.text.toLowerCase().includes(q))
+            .sort((a, b) => (b.uses - a.uses) || a.text.localeCompare(b.text));
 
-        if (!q) {
-            // Empty input → 3 most recent as one-tap re-adds
-            rows = history.slice(0, 3).map(h => ({ ...h, glyph: h.linkedSpec ? '🔗' : '↺' }));
-            if (rows.length) wrap.insertAdjacentHTML('beforeend', '<div class="prep-sug-label">RECENT</div>');
-        } else {
-            // Codex sub-batches, matched against the full "Cocktail — Section" string
-            const vaultMatches = Object.keys(recipeVault || {})
-                .filter(n => n.includes(' — ') && n.toLowerCase().includes(q))
-                .sort((a, b) => {
-                    const ap = a.toLowerCase().startsWith(q) ? 0 : 1;
-                    const bp = b.toLowerCase().startsWith(q) ? 0 : 1;
-                    return ap - bp || a.localeCompare(b);
-                })
-                .map(n => {
-                    const [spec, section] = n.split(' — ');
-                    return { text: isStandaloneName(n) ? section : n, linkedSpec: spec, linkedSection: section, glyph: '🔗' };
-                });
-            // History matches (skip ones duplicating a vault match)
-            const seen = new Set(vaultMatches.map(v => v.text.toLowerCase()));
-            const histMatches = history
-                .filter(h => h.text.toLowerCase().includes(q) && !seen.has(h.text.toLowerCase()))
-                .map(h => ({ ...h, glyph: h.linkedSpec ? '🔗' : '↺' }));
-            rows = [...vaultMatches, ...histMatches].slice(0, 4);
-        }
-
+        const groups = new Map();
         rows.forEach(r => {
-            const el = document.createElement('div');
-            el.className = 'prep-sug';
-            const qtyChip = (qty > 1) ? `<span class="prep-sug-qty">×${qty}</span>` : '';
-            el.innerHTML = `<span class="prep-sug-glyph">${r.glyph}</span><span class="prep-sug-text">${r.text}</span>${qtyChip}`;
-            el.addEventListener('click', () => {
-                triggerHaptic('light');
-                commitPrepTask({ text: r.text, linkedSpec: r.linkedSpec, linkedSection: r.linkedSection, qty });
+            if (!groups.has(r.group)) groups.set(r.group, []);
+            groups.get(r.group).push(r);
+        });
+
+        [...groups.keys()]
+            .sort((a, b) => prepGroupRank(a) - prepGroupRank(b) || a.localeCompare(b))
+            .forEach(g => {
+                const h = document.createElement('div');
+                h.className = 'pick-grp grp-' + g.toLowerCase().replace(/[^a-z]+/g, '-');
+                h.textContent = g;
+                wrap.appendChild(h);
+                groups.get(g).forEach(r => wrap.appendChild(buildPickRow(r, onBoard)));
+            });
+
+        if (!rows.length) {
+            const none = document.createElement('div');
+            none.className = 'pick-none';
+            none.textContent = q ? 'No batch matches that.' : 'Nothing in the Codex yet.';
+            wrap.appendChild(none);
+        }
+        // Blank slate. Last row, under everything, and only when there is a board
+        // to wipe — hidden while filtering so you cannot hit it reaching for a result.
+        const live = (opsData.prep || []).length;
+        if (!q && live) {
+            const wipe = document.createElement('div');
+            wipe.className = 'pick-wipe' + (wipeArmed ? ' armed' : '');
+            wipe.innerHTML = `<span>${wipeArmed ? 'Tap again to clear everything' : 'Clear the board'}</span>`
+                           + `<span class="wipe-n">${live}</span>`;
+            wipe.addEventListener('click', () => {
+                if (!wipeArmed) { wipeArmed = true; triggerHaptic('medium'); renderPrepSuggestions(); return; }
+                triggerHaptic('heavy');
+                wipeArmed = false;
+                prepPicks.clear();
+                clearPrep(() => true);
                 closePrepAddSheet();
             });
-            wrap.appendChild(el);
+            wrap.appendChild(wipe);
+        } else if (wipeArmed) wipeArmed = false;
+        syncPrepCommit();
+    }
+
+    function buildPickRow(r, onBoard) {
+        const key = pickKey(r);
+        const existing = onBoard.get(key);
+        const base = existing ? (existing.qty || 1) : 0;
+        const n = prepPicks.has(key) ? prepPicks.get(key) : base;
+        const row = document.createElement('div');
+        const going = existing && n === 0;
+        row.className = 'pick-row' + (existing ? ' on-board' : '') + (n > base ? ' picked' : '') + (going ? ' going' : '');
+        row.innerHTML = `<span class="pick-name">${r.text}`
+            + (going ? '<i class="pick-tag">removing</i>' : existing ? '<i class="pick-tag">on board</i>' : '')
+            + `</span>`
+            + `<span class="pick-step"><button class="pick-minus" aria-label="less">−</button>`
+            + `<span class="pick-n">${n}</span>`
+            + `<button class="pick-plus" aria-label="more">＋</button></span>`;
+        const bump = (d) => {
+            triggerHaptic('light');
+            const cur = prepPicks.has(key) ? prepPicks.get(key) : base;
+            const next = Math.max(0, cur + d);
+            if (next === base) prepPicks.delete(key); else prepPicks.set(key, next);
+            renderPrepSuggestions();
+        };
+        row.querySelector('.pick-minus').addEventListener('click', (e) => { e.stopPropagation(); bump(-1); });
+        row.querySelector('.pick-plus').addEventListener('click', (e) => { e.stopPropagation(); bump(1); });
+        return row;
+    }
+
+    function stagedPicks() {
+        const onBoard = prepOnBoard();
+        const out = [];
+        prepPicks.forEach((qty, key) => {
+            const existing = onBoard.get(key);
+            const base = existing ? (existing.qty || 1) : 0;
+            if (qty === base) return;
+            out.push({ key, qty, existing });
         });
+        return out;
+    }
+
+    function syncPrepCommit() {
+        const btn = document.getElementById('prep-add-commit');
+        const input = document.getElementById('prep-add-input');
+        if (!btn || !input) return;
+        const staged = stagedPicks();
+        const typed = input.value.trim();
+        const noMatch = typed && !prepPickerRows().some(r => r.text.toLowerCase().includes(typed.toLowerCase()));
+        if (!staged.length && noMatch) {
+            btn.disabled = false;
+            btn.innerText = `ADD "${capitalize(typed)}" AS MISE`;
+            return;
+        }
+        // Three different things can be staged at once; name each honestly, and
+        // never let a removal hide inside the word "add".
+        const rm  = staged.filter(x => x.existing && x.qty === 0).length;
+        const chg = staged.filter(x => x.existing && x.qty > 0).length;
+        const add = staged.length - rm - chg;
+        btn.disabled = staged.length === 0;
+        btn.innerText = staged.length
+            ? [add ? `ADD ${add}` : '', chg ? `CHANGE ${chg}` : '', rm ? `REMOVE ${rm}` : '']
+                .filter(Boolean).join('  \u00b7  ')
+            : 'NOTHING CHANGED';
+    }
+
+    function commitPrepPicks() {
+        const staged = stagedPicks();
+        const input = document.getElementById('prep-add-input');
+        const typed = (input && input.value.trim()) || '';
+        if (!staged.length) {
+            if (!typed) return;
+            commitPrepTask({ text: capitalize(typed), qty: 1 });   // a mise one-off
+            closePrepAddSheet();
+            return;
+        }
+        const rows = prepPickerRows();
+        const removing = new Set();
+        staged.forEach(({ key, qty, existing }) => {
+            if (existing && qty === 0) { removing.add(existing); return; }   // stepped to zero = off the board
+            if (existing) {                    // bump, never a second row
+                existing.qty = qty;
+                if (qty > (existing.made || 0)) existing.completed = false;
+                pushPrepHistory({ text: existing.text, linkedSpec: existing.linkedSpec, linkedSection: existing.linkedSection });
+                return;
+            }
+            const r = rows.find(x => pickKey(x) === key);
+            if (!r) return;
+            commitPrepTask({ text: r.text, linkedSpec: r.linkedSpec, linkedSection: r.linkedSection, qty });
+        });
+        if (removing.size) opsData.prep = (opsData.prep || []).filter(t => !removing.has(t));
+        saveOps();
+        renderOpsList();
+        closePrepAddSheet();
+        const added = staged.length - removing.size;
+        showToast([added ? `Updated ${added}` : '', removing.size ? `removed ${removing.size}` : '']
+            .filter(Boolean).join(', '));
     }
 
         document.getElementById('ops-fab')?.addEventListener('click', () => {
@@ -5560,41 +5859,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     opsData[activeOpsCategory].push({ text: val, completed: false, subtasks: [] });
                     saveOps();
                     renderOpsList();
-                }
-            });
-        });
-    }
-
-    const opsResetBtn = document.getElementById('ops-reset-btn');
-    if (opsResetBtn) {
-        opsResetBtn.addEventListener('click', () => {
-            triggerHaptic('heavy');
-            let totalDaily = 0;
-            let completedDaily = 0;
-            ['opening', 'closing'].forEach(cat => {
-                if (opsData[cat]) {
-                    totalDaily += opsData[cat].length;
-                    completedDaily += opsData[cat].filter(t => t.completed).length;
-                }
-            });
-
-            openConfirmModal({
-                title: 'END SHIFT',
-                message: `Shift Progress: ${completedDaily}/${totalDaily} SOP tasks completed.\n\nReset SOPs and clear completed prep? (Uncompleted prep + periodic tasks remain).`,
-                confirmLabel: 'RESET BOARD',
-                danger: false,
-                onConfirm: () => {
-                    // SOPs: just untick
-                    ['opening', 'closing'].forEach(cat => {
-                        if(opsData[cat]) opsData[cat].forEach(t => t.completed = false);
-                    });
-                    // PREP: delete completed, keep uncompleted
-                    if (opsData.prep) opsData.prep = opsData.prep.filter(t => !t.completed);
-                    localStorage.setItem('codex_ops_last_wipe', Date.now().toString());
-                    saveOps();
-                    renderOpsList();
-                    const scrollArea = document.getElementById('scroll-area');
-                    if (scrollArea) scrollArea.scrollTop = 0;
                 }
             });
         });
