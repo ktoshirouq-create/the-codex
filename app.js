@@ -550,7 +550,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 try { localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(recipeVault)); } catch {}
                 // Render OUTSIDE the network try/catch — a rendering bug must never
                 // be reported as "offline", which sends you hunting the wrong problem.
-                try { renderVault(); } catch (renderErr) { console.error('Render failed:', renderErr); }
+                try { renderVault(); renderClarify(); } catch (renderErr) { console.error('Render failed:', renderErr); }
                 // OPS renders from localStorage the moment the app opens, long
                 // before this fetch lands — so its batch cards were built while
                 // vaultLive was still false and got stuck showing "can't reach
@@ -571,6 +571,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 recipeVault = JSON.parse(cached);
                 if (lText) lText.innerText = "OFFLINE — CACHED COPY";
                 renderVault();
+                try { renderClarify(); } catch {}
                 repaintBatchCards();   // cached specs still beat an error message
                 setTimeout(hideLoader, 1200);
                 return;
@@ -1059,6 +1060,306 @@ document.addEventListener('DOMContentLoaded', () => {
         return { rows, total };
     }
 
+    // ============ CLARIFY BENCH ============
+    // Milk washing and plain filtering are the same sum: you put liquid in, some
+    // of it stays behind in the curds or the filter, and you get less back. The
+    // only honest source for how much less is what this bar actually got last
+    // time, so every make you log teaches the drink its own loss.
+    const CLARIFY_KEY = 'codex_clarify_v1';
+    const CLARIFY_DEFAULT_YIELD = { milk: 0.88, filter: 0.95 };
+    const CLARIFY_DEFAULT_MILK = 0.20;          // milk as a share of the base
+    const CLARIFY_LOG_MAX = 5;
+
+    const clarifyKey = (n) => String(n || '').toLowerCase().trim();
+    const readClarifyAll = () => { try { return JSON.parse(localStorage.getItem(CLARIFY_KEY) || '{}') || {}; } catch { return {}; } };
+    // If the spec pours milk, that IS the ratio — no need to invent one.
+    function specMilkRatio(name) {
+        const rows = recipeVault[name] || [];
+        const milk = rows.filter(isClarifyRow).reduce((a, r) => a + (r.amount || 0), 0);
+        const base = rows.filter(r => !isDashCat(r.color) && !isToppedRow(r)).reduce((a, r) => a + (r.amount || 0), 0);
+        return (milk > 0 && base > 0) ? milk / base : 0;
+    }
+
+    function getClarify(name) {
+        const d = readClarifyAll()[clarifyKey(name)] || {};
+        return {
+            name,
+            method:     d.method || 'milk',
+            milkRatio:  d.milkRatio > 0 ? d.milkRatio : (specMilkRatio(name) || CLARIFY_DEFAULT_MILK),
+            input:      d.input > 0 ? d.input : 0,
+            log:        Array.isArray(d.log) ? d.log : [],
+            notes:      d.notes || '',
+            targetBrix: d.targetBrix > 0 ? d.targetBrix : null,
+            targetAcid: d.targetAcid > 0 ? d.targetAcid : null,
+            nowAcid:    d.nowAcid > 0 ? d.nowAcid : 0,
+            onBench:    !!d.onBench
+        };
+    }
+    function setClarify(name, patch) {
+        const all = readClarifyAll();
+        const k = clarifyKey(name);
+        all[k] = Object.assign({}, all[k] || {}, patch);
+        try { localStorage.setItem(CLARIFY_KEY, JSON.stringify(all)); } catch {}
+        if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
+    }
+
+    // What this drink really yields, averaged over the makes you logged.
+    function learnedYield(c) {
+        const runs = (c.log || []).filter(r => r.out > 0 && (r.in + (r.milk || 0)) > 0);
+        if (!runs.length) return { ratio: CLARIFY_DEFAULT_YIELD[c.method] || 0.88, runs: 0 };
+        const avg = runs.reduce((a, r) => a + r.out / (r.in + (r.milk || 0)), 0) / runs.length;
+        return { ratio: avg, runs: runs.length };
+    }
+
+    // input + milk = what goes in the jar; times the yield = what comes back out.
+    function solveClarify(c, key, v, yieldRatio) {
+        if (!(v > 0)) return null;
+        const mr = c.method === 'milk' ? c.milkRatio : 0;
+        if (key === 'input') return { input: v };
+        if (key === 'milk')  return c.input > 0 ? { milkRatio: v / c.input } : { input: v / (mr || 1) };
+        if (key === 'out')   return { input: v / yieldRatio / (1 + mr) };
+        if (key === 'ypc')   return v < 100 ? { yieldOverride: v / 100 } : null;
+        if (key === 'tbrix') return { targetBrix: v };
+        if (key === 'tacid') return v < 10 ? { targetAcid: v } : null;
+        if (key === 'nacid') return v < 10 ? { nowAcid: v } : null;
+        return null;
+    }
+
+    // Strength of the liquid going in, from the shelf.
+    function sectionAbv(specName) {
+        const rows = (recipeVault[specName] || []).filter(r => !isDashCat(r.color) && !isToppedRow(r));
+        let vol = 0, alc = 0;
+        rows.forEach(r => {
+            const amt = r.amount || 0;
+            if (!amt) return;
+            const sh = shelfData && shelfData[r.name];
+            const abv = (sh && typeof sh.abv === 'number') ? sh.abv : (shelfDefaultAbvs[r.color] || 0);
+            vol += amt; alc += amt * abv;
+        });
+        return vol > 0 ? alc / vol : 0;
+    }
+
+    // Everything on the bench: anything that says clarified, anything specced
+    // with a clarify pour, and anything you put there by hand.
+    function clarifyBatches() {
+        const out = [];
+        Object.keys(recipeVault || {}).forEach(full => {
+            const parts = full.split(' — ');
+            if (parts.length < 2) return;
+            const label = parts[parts.length - 1];
+            if (!isBatchSection(label)) return;
+            const rows = recipeVault[full] || [];
+            const auto = /clarif/i.test(label) || rows.some(isClarifyRow);
+            if (auto || getClarify(full).onBench) out.push(full);
+        });
+        return out.sort((a, b) => a.localeCompare(b));
+    }
+
+    const openClarify = new Set();
+    let clarifyEdit = null;          // which number is open for typing
+    let clarifyLogOpen = null;       // which batch is logging a make
+    const clarifyYieldOverride = new Map();
+
+    function renderClarify() {
+        const list = document.getElementById('clarify-list');
+        if (!list) return;
+        list.innerHTML = '';
+        const names = clarifyBatches();
+        if (!names.length) {
+            list.innerHTML = '<div class="cl-none">Nothing clarified yet. Name a batch section "Clarified Batch", or spec a milk pour, and it lands here.</div>';
+            appendBenchAdd(list);
+            return;
+        }
+        names.forEach(full => {
+            const c = getClarify(full);
+            const ly = learnedYield(c);
+            const y = clarifyYieldOverride.has(full) ? clarifyYieldOverride.get(full) : ly.ratio;
+            const mr = c.method === 'milk' ? c.milkRatio : 0;
+            const input = c.input > 0 ? c.input : (getBatchSize(full) / y / (1 + mr));
+            const milk = input * mr;
+            const out = (input + milk) * y;
+
+            const item = document.createElement('div');
+            item.className = 'pz-item' + (openClarify.has(full) ? ' open' : '');
+            const head = document.createElement('div');
+            head.className = 'pz-head';
+            head.innerHTML = `<span class="prep-name">${full.split(' — ')[0]}</span>`
+                           + `<span class="prep-sub">${fmtMl(out)} · ${Math.round(y * 100)}%</span>`;
+            head.addEventListener('click', () => {
+                triggerHaptic('light');
+                const was = openClarify.has(full);
+                openClarify.clear(); clarifyEdit = null; clarifyLogOpen = null;
+                if (!was) openClarify.add(full);
+                renderClarify();
+            });
+            item.appendChild(head);
+            if (openClarify.has(full)) item.appendChild(buildClarifyBody(full, c, ly, y, input, milk, out));
+            list.appendChild(item);
+        });
+        appendBenchAdd(list);
+    }
+
+    const fmtMl = (n) => n >= 1000 ? (Math.round(n / 10) / 100) + ' L' : Math.round(n) + ' ml';
+
+    function appendBenchAdd(list) {
+        const others = [];
+        Object.keys(recipeVault || {}).forEach(full => {
+            const parts = full.split(' — ');
+            if (parts.length < 2 || !isBatchSection(parts[parts.length - 1])) return;
+            if (clarifyBatches().includes(full)) return;
+            others.push(full);
+        });
+        if (!others.length) return;
+        const add = document.createElement('button');
+        add.className = 'cl-add';
+        add.innerText = '＋ PUT A BATCH ON THE BENCH';
+        add.addEventListener('click', () => {
+            triggerHaptic('light');
+            openSelectModal('ON THE BENCH', others.map(n => ({ label: n, value: n })), (val) => {
+                setClarify(val, { onBench: true });
+                openClarify.clear(); openClarify.add(val);
+                renderClarify();
+            });
+        });
+        list.appendChild(add);
+    }
+
+    function buildClarifyBody(full, c, ly, y, input, milk, out) {
+        const body = document.createElement('div');
+        body.className = 'pz-body';
+
+        const num = (k, label) => `<button class="pz-num" data-k="${k}">${label}</button>`;
+        const edit = (k, label, val, unit) => (clarifyEdit === k)
+            ? `<div class="pz-numedit"><span class="pz-numlbl">${label}</span>`
+            + `<input type="number" inputmode="decimal" class="pz-numin" value="${val}">`
+            + `<span class="pz-numunit">${unit}</span><button class="pz-numset">SET</button></div>` : '';
+
+        const baseAbv = sectionAbv(full);
+        const finalAbv = (input + milk) > 0 ? baseAbv * input / (input + milk) : 0;
+        const baseBrix = sectionBrix(full);
+        const finalBrix = (input + milk) > 0 ? baseBrix * input / (input + milk) : 0;
+        const tBrix = c.targetBrix;
+        const sugarG = (tBrix && tBrix > finalBrix) ? out * (tBrix - finalBrix) / 100 : 0;
+        const waterMl = (tBrix && finalBrix > tBrix) ? out * (finalBrix / tBrix - 1) : 0;
+        const tAcid = c.targetAcid;
+        const acidG = (tAcid && tAcid > c.nowAcid) ? out * (tAcid - c.nowAcid) / 100 : 0;
+
+        body.innerHTML =
+            `<div class="pz-setter cl-method">`
+          + `<div class="pz-set${c.method === 'milk' ? ' on' : ''}" data-m="milk"><span class="cl-mname">MILK WASH</span></div>`
+          + `<div class="pz-setsep"></div>`
+          + `<div class="pz-set${c.method === 'filter' ? ' on' : ''}" data-m="filter"><span class="cl-mname">FILTER ONLY</span></div>`
+          + `</div>`
+          + `<div class="ir"><span>Liquid in</span><b>${num('input', fmtMl(input))}</b></div>`
+          + edit('input', 'Liquid in', Math.round(input), 'ml')
+          + (c.method === 'milk'
+              ? `<div class="ir"><span>Milk<span class="pz-dot"> · </span>${num('mr', Math.round(c.milkRatio * 100) + '%')}</span><b>${num('milk', fmtMl(milk))}</b></div>`
+                + edit('milk', 'Milk', Math.round(milk), 'ml')
+                + edit('mr', 'Milk share', Math.round(c.milkRatio * 100), '%')
+              : '')
+          + `<div class="ir tot"><span>YOU GET BACK</span><b>${num('out', fmtMl(out))}<span class="pz-dot"> · </span>${num('ypc', Math.round(y * 100) + '%')}</b></div>`
+          + edit('out', 'You get back', Math.round(out), 'ml')
+          + edit('ypc', 'Yield', Math.round(y * 100), '%')
+          + `<div class="cl-learn">${ly.runs
+                ? `${Math.round(ly.ratio * 100)}% is your average over ${ly.runs} make${ly.runs === 1 ? '' : 's'}`
+                : `no makes logged — using ${Math.round(ly.ratio * 100)}% until you log one`}</div>`
+          + `<button class="cl-log">${clarifyLogOpen === full ? 'CANCEL' : 'LOG WHAT YOU GOT'}</button>`
+          + (clarifyLogOpen === full
+              ? `<div class="cl-logform">`
+                + `<label>In<input type="number" inputmode="decimal" class="cl-in" value="${Math.round(input)}"></label>`
+                + (c.method === 'milk' ? `<label>Milk<input type="number" inputmode="decimal" class="cl-milk" value="${Math.round(milk)}"></label>` : '')
+                + `<label>Out<input type="number" inputmode="decimal" class="cl-out" value=""></label>`
+                + `<button class="cl-save">SAVE</button></div>` : '')
+          + `<div class="cl-after">AFTER CLARIFYING</div>`
+          + `<div class="ir"><span>ABV</span><b class="cl-was">${r1(baseAbv)}%</b><b>→ ${r1(finalAbv)}%</b></div>`
+          + `<div class="ir"><span>Brix</span><b class="cl-was">${r1(baseBrix)}</b><b>→ ${r1(finalBrix)}</b></div>`
+          + `<div class="ir"><span>Bring Brix back to</span><b>${num('tbrix', tBrix ? r1(tBrix) : 'set')}</b></div>`
+          + edit('tbrix', 'Target Brix', tBrix || r1(baseBrix), 'Bx')
+          + (sugarG > 0 ? `<div class="cl-fix">add ${Math.round(sugarG)} g sugar to ${fmtMl(out)}</div>` : '')
+          + (waterMl > 0 ? `<div class="cl-fix">already sweeter \u2014 ${Math.round(waterMl)} ml water brings it to ${r1(tBrix)}</div>` : '')
+          + `<div class="ir"><span>Acidity now</span><b>${num('nacid', c.nowAcid ? r1(c.nowAcid) + '%' : 'set')}</b></div>`
+          + edit('nacid', 'Acidity now', c.nowAcid || 0, '%')
+          + `<div class="ir"><span>Want it at</span><b>${num('tacid', tAcid ? r1(tAcid) + '%' : 'set')}</b></div>`
+          + edit('tacid', 'Want it at', tAcid || 0.9, '%')
+          + (acidG > 0 ? `<div class="cl-fix">add ${Math.round(acidG)} g citric to ${fmtMl(out)}</div>` : '')
+          + `<div class="cl-noteswrap"><textarea class="cl-notes" placeholder="What you changed, what went wrong, what to do next time…">${c.notes || ''}</textarea></div>`;
+
+        // method
+        body.querySelectorAll('.pz-set[data-m]').forEach(el => el.addEventListener('click', () => {
+            triggerHaptic('light');
+            setClarify(full, { method: el.getAttribute('data-m') });
+            clarifyEdit = null; renderClarify();
+        }));
+        // the numbers
+        body.querySelectorAll('.pz-num').forEach(b => b.addEventListener('click', () => {
+            triggerHaptic('light');
+            const k = b.getAttribute('data-k');
+            clarifyEdit = (clarifyEdit === k) ? null : k;
+            renderClarify();
+        }));
+        const commit = () => {
+            const inp = body.querySelector('.pz-numin');
+            if (!inp) return;
+            let key = clarifyEdit;
+            let v = parseFloat(inp.value);
+            if (key === 'mr') { if (!(v > 0) || v >= 100) { inp.classList.add('bad'); return; }
+                setClarify(full, { milkRatio: v / 100 }); clarifyEdit = null; return renderClarify(); }
+            const res = solveClarify(c, key, v, y);
+            if (!res) { inp.classList.add('bad'); return; }
+            triggerHaptic('light');
+            if (res.yieldOverride != null) clarifyYieldOverride.set(full, res.yieldOverride);
+            else setClarify(full, res);
+            clarifyEdit = null; renderClarify();
+        };
+        body.querySelector('.pz-numset')?.addEventListener('click', commit);
+        const ni = body.querySelector('.pz-numin');
+        if (ni) {
+            ni.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+            ni.addEventListener('input', () => ni.classList.remove('bad'));
+            ni.focus(); try { ni.select(); } catch {}
+        }
+        // logging a make
+        body.querySelector('.cl-log').addEventListener('click', () => {
+            triggerHaptic('light');
+            clarifyLogOpen = clarifyLogOpen === full ? null : full;
+            clarifyEdit = null; renderClarify();
+        });
+        body.querySelector('.cl-save')?.addEventListener('click', () => {
+            const g = (sel) => parseFloat((body.querySelector(sel) || {}).value) || 0;
+            const run = { in: g('.cl-in'), milk: g('.cl-milk'), out: g('.cl-out'), ts: Date.now() };
+            if (!(run.in > 0) || !(run.out > 0)) { body.querySelector('.cl-out')?.classList.add('bad'); return; }
+            triggerHaptic('heavy');
+            const log = [...(c.log || []), run].slice(-CLARIFY_LOG_MAX);
+            setClarify(full, { log, input: run.in });
+            clarifyYieldOverride.delete(full);
+            setBatchYield(full, Math.round(run.out));   // the batch cards use this too
+            clarifyLogOpen = null;
+            renderClarify();
+            showToast(`Logged — ${Math.round(run.out / (run.in + run.milk) * 100)}% yield`);
+        });
+        // notes
+        const nt = body.querySelector('.cl-notes');
+        nt.addEventListener('blur', () => setClarify(full, { notes: nt.value }));
+        return body;
+    }
+
+    // Sweetness of what goes in, from any syrup on the bench plus the shelf.
+    function sectionBrix(specName) {
+        const rows = (recipeVault[specName] || []).filter(r => !isDashCat(r.color) && !isToppedRow(r));
+        let vol = 0, sugar = 0;
+        rows.forEach(r => {
+            const amt = r.amount || 0;
+            if (!amt) return;
+            const prep = Object.values(prepsData || {}).find(p => clarifyKey(p.name) === clarifyKey(r.name));
+            let bx = prep && prep.brix > 0 ? prep.brix : 0;
+            if (!bx && r.color === 'magenta-glow') bx = 60;
+            if (!bx && r.color === 'juice-glow') bx = 10;
+            if (!bx && r.color === 'puree-mango') bx = 14;
+            vol += amt; sugar += amt * bx;
+        });
+        return vol > 0 ? sugar / vol : 0;
+    }
+
     function renderPreps() {
         const list = document.getElementById('preps-list');
         if (!list) return;
@@ -1081,6 +1382,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 openPreps.clear();
                 if (!wasOpen) openPreps.add(p.id);
                 renderPreps();
+    renderClarify();
             });
             wrap.appendChild(head);
             if (openPreps.has(p.id)) wrap.appendChild(buildPrepBody(p));
@@ -3748,7 +4050,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ['batch_yields', 'codex_batch_yields_v1'],
         ['shelf',       'codex_shelf_v1'],
         ['preps',       'codex_preps_v1'],
-        ['hidden',      'codex_hidden_v1']
+        ['hidden',      'codex_hidden_v1'],
+        ['clarify',     'codex_clarify_v1']
     ];
     const SETTINGS_PUSHED_KEY = 'codex_settings_pushed_v1';   // "scope:entry" -> {sig, ts}
 
@@ -5455,6 +5758,10 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.nav-tab').forEach(t => {
         t.addEventListener('click', () => {
             setTimeout(() => { opsTabVisible() ? startOpsPolling() : stopOpsPolling(); }, 50);
+            // The bench reads the vault, which may not have landed at boot.
+            if (t.getAttribute('data-target') === 'lab-module') {
+                try { renderClarify(); } catch {}
+            }
         });
     });
     document.addEventListener('visibilitychange', () => {
