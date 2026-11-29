@@ -65,7 +65,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/egg\s*white|^egg$|aquafaba|foamer|vegan foam/.test(low)) return 'egg-silk';
         if (/tincture/.test(low)) return 'tincture-herb';
         if (/saline|absinthe rinse/.test(low)) return 'static-ruby';
-        if (/soda|sparkling|tonic|sprite|\bcola\b|\bcoke\b|ginger beer|ginger ale|fever.?tree|mystic|lemonade|seltzer|club soda|mixer/.test(low)) return 'mixer-fizz';
+        if (/soda water|club soda|sparkling water|seltzer|^soda$/.test(low)) return 'soda-fizz';
+        if (/soda|sparkling|tonic|sprite|\bcola\b|\bcoke\b|ginger beer|ginger ale|fever.?tree|mystic|lemonade|mixer/.test(low)) return 'mixer-fizz';
         if (SYRUP_KEYS.some(k => low.includes(k))) return 'magenta-glow';
         if (LIQUEUR_KEYS.some(k => low.includes(k))) return 'neon-cyan';
         if (JUICE_KEYS.some(k => low.includes(k))) return 'juice-glow';
@@ -723,7 +724,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'soda-fizz': 4, 'mixer-fizz': 4.5, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         // --- FILTER + SEARCH ---
         const q = (vaultQuery || '').toLowerCase().trim();
         const specHasMocktail = (name) => specs.some(s => s.startsWith(name + ' — ') && isMocktailSection(s.slice(name.length + 3)));
@@ -1474,7 +1475,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const CAT_CARET = ' <span class="cat-caret">\u25BE</span>';
-    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
+    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'soda-fizz': 'SODA', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     // 'clarify' takes a real ml amount (milk for a milk-clarified batch) and
     // scales with the batch, but is EXCLUDED from the yield total — it comes
     // back out as curds, so counting it would corrupt every per-bottle figure.
@@ -1484,8 +1485,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Mixers are normally topped, not measured — but can be given an ml amount
     // when they're part of a batch rather than poured at service.
     const MIXER_UNITS = ['top', 'ml'];
-    const isTopped = (ing) => ing && ing.cat === 'mixer-fizz' && (ing.unit || 'top') === 'top';
-    const isToppedRow = (row) => row && row.color === 'mixer-fizz' && (row.unit || 'top') === 'top';
+    // Soda and the other mixers lengthen a drink the same way — topped by eye or
+    // measured in ml — so the behaviour is shared and only the label differs.
+    const TOP_CATS = ['mixer-fizz', 'soda-fizz'];
+    const isTopCat = (c) => TOP_CATS.includes(c);
+    const isTopped = (ing) => ing && isTopCat(ing.cat) && (ing.unit || 'top') === 'top';
+    const isToppedRow = (row) => row && isTopCat(row.color) && (row.unit || 'top') === 'top';
 
     function renderBuilder() {
         const container = document.getElementById('builder-sections');
@@ -1535,12 +1540,12 @@ document.addEventListener('DOMContentLoaded', () => {
                            <button class="unit-pill" data-unit="${u}">${u}</button>
                         </div>
                     `;
-                } else if (ing.cat === 'mixer-fizz') {
+                } else if (isTopCat(ing.cat)) {
                     const mu = ing.unit || 'top';
                     amountHtml = `
                         <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                            ${mu === 'ml' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
-                           <button class="unit-pill mixer-unit" data-unit="${mu}">${mu}</button>
+                           <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>
                         </div>
                     `;
                 } else {
@@ -1636,13 +1641,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
-                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
+                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'soda-fizz', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
                 const current = builderState.sections[secIdx].ingredients[ingIdx].cat;
                 if (ev.target.closest('.cat-caret')) { pickCategory(cats, current, applyCat); return; }
                 applyCat(cats[(cats.indexOf(current) + 1) % cats.length]);
                 function applyCat(next) {
                     builderState.sections[secIdx].ingredients[ingIdx].cat = next;
-                    if (next === 'mixer-fizz') {
+                    if (isTopCat(next)) {
                         const t = builderState.sections[secIdx].ingredients[ingIdx];
                         if (!t.unit || !MIXER_UNITS.includes(t.unit)) { t.unit = 'top'; t.amount = 1; }
                         renderBuilder();
@@ -1957,7 +1962,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
                         bottleSize: 0,
                         categoryTag: ing.cat,
-                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
+                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
                     });
                 });
                 setBatchMode(fullName, 'bottle');
@@ -2001,7 +2006,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
                         bottleSize: 0,
                         categoryTag: ing.cat,
-                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
+                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
                     });
                 });
             });
@@ -2050,9 +2055,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function sweepIntoBatch(targetType) {
         const mainSec = builderState.sections.find(s => s.name === 'MAIN');
         
-        let allowed = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark'];
+        let allowed = ['amber-glow', 'neon-cyan', 'juice-glow', 'soda-fizz', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark'];
         if (BATCH_CONFIG[targetType]) allowed = BATCH_CONFIG[targetType].allowedCategories;
-        else if (targetType === 'Mocktail') allowed = ['juice-glow', 'puree-mango', 'magenta-glow', 'mixer-fizz'];
+        else if (targetType === 'Mocktail') allowed = ['juice-glow', 'puree-mango', 'magenta-glow', 'soda-fizz', 'mixer-fizz'];
         
         // Build exclusion sets: names already in OTHER sub-batches, plus all sub-batch names (so refs don't pull in as constituents)
         const inOtherBatch = new Set();
@@ -2350,12 +2355,12 @@ document.addEventListener('DOMContentLoaded', () => {
                        <button class="unit-pill" data-unit="${u}">${u}</button>
                     </div>
                 `;
-            } else if (ing.cat === 'mixer-fizz') {
+            } else if (isTopCat(ing.cat)) {
                 const mu = ing.unit || 'top';
                 amountHtml = `
                     <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                        ${mu === 'ml' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
-                       <button class="unit-pill mixer-unit" data-unit="${mu}">${mu}</button>
+                       <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>
                     </div>
                 `;
             } else {
@@ -2441,7 +2446,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     // respect the bucket's allowed categories
                     let allowed = null;
                     if (BATCH_CONFIG[batchBuilderState.type]) allowed = BATCH_CONFIG[batchBuilderState.type].allowedCategories;
-                    else if (batchBuilderState.type === 'Mocktail') allowed = ['juice-glow', 'puree-mango', 'magenta-glow', 'mixer-fizz'];
+                    else if (batchBuilderState.type === 'Mocktail') allowed = ['juice-glow', 'puree-mango', 'magenta-glow', 'soda-fizz', 'mixer-fizz'];
                     if (!allowed || allowed.includes(detected)) {
                         batchBuilderState.ingredients[idx].cat = detected;
                         const btn = row.querySelector('.builder-row-cat');
@@ -2453,11 +2458,11 @@ document.addEventListener('DOMContentLoaded', () => {
             row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
                 
-                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
+                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'soda-fizz', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
                 if (BATCH_CONFIG[batchBuilderState.type]) {
                     cats = BATCH_CONFIG[batchBuilderState.type].allowedCategories;
                 } else if (batchBuilderState.type === 'Mocktail') {
-                    cats = ['juice-glow', 'puree-mango', 'magenta-glow', 'mixer-fizz'];
+                    cats = ['juice-glow', 'puree-mango', 'magenta-glow', 'soda-fizz', 'mixer-fizz'];
                 }
 
                 if (cats.length === 1) {
@@ -2580,8 +2585,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const SHELF_KEY = 'codex_shelf_v1';
     let shelfData = {};
     let shelfAddState = null;
-    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
-    const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'mixer-fizz': 0, 'static-ruby': 45 };
+    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'soda-fizz': 'SODA', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
+    const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'soda-fizz': 0, 'mixer-fizz': 0, 'bitters-rust': 44, 'tincture-herb': 40, 'egg-silk': 0, 'static-ruby': 45 };
 
     function loadShelf() {
         try {
@@ -2706,7 +2711,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (changed) saveShelf();
     };
 
-    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
+    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'soda-fizz', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
 
     function toggleShelfAddForm() {
         const form = document.getElementById('shelf-add-form');
@@ -2760,7 +2765,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = document.getElementById('shelf-list');
         if (!list) return;
         list.innerHTML = '';
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'soda-fizz': 4, 'mixer-fizz': 4.5, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         const entries = Object.entries(shelfData).sort((a, b) => {
             const oa = catOrder[a[1].category] || 20, ob = catOrder[b[1].category] || 20;
             return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);

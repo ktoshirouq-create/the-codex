@@ -15,6 +15,7 @@
     --bitters-rust: #C0564A;
     --egg-silk: #E3DAC9;
     --tincture-herb: #7C8A5A;
+    --soda-fizz: #86C5CE;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -146,12 +147,14 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .bitters-rust .ing-amount { color: var(--bitters-rust); }
 .egg-silk .ing-amount { color: var(--egg-silk); }
 .tincture-herb .ing-amount { color: var(--tincture-herb); }
+.soda-fizz .ing-amount { color: var(--soda-fizz); }
 
 .builder-row-cat.puree-mango, .stage-cat.puree-mango { background: var(--puree-mango); }
 .builder-row-cat.static-ruby, .stage-cat.static-ruby { background: var(--static-ruby); color: #fff; }
 .builder-row-cat.bitters-rust, .stage-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
 .builder-row-cat.egg-silk, .stage-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .builder-row-cat.tincture-herb, .stage-cat.tincture-herb { background: var(--tincture-herb); color: #fff; }
+.builder-row-cat.soda-fizz, .stage-cat.soda-fizz { background: var(--soda-fizz); color: #0d1f23; }
 
 /* Wash & Mod Pills */
 .wash-pill, .mod-pill, .view-pill { flex: 1; background: transparent; border: none; color: var(--text-muted); padding: 12px 0; border-radius: 10px; font-size: 0.85rem; font-weight: 800; letter-spacing: 1px; text-align: center; transition: color 0.25s ease; cursor: pointer; position: relative; z-index: 2; }
@@ -212,7 +215,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .builder-row-amount { width: 64px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 10px; padding: 10px 6px; color: var(--nodee-gold); font-size: 1rem; font-weight: 700; text-align: center; }
 .builder-row-name { flex: 1; min-width: 0; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 10px; padding: 10px 12px; color: var(--text-main); font-size: 0.95rem; }
-.builder-row-cat { padding: 10px 8px; border-radius: 10px; font-size: 0.62rem; font-weight: 900; letter-spacing: 1px; color: #000; flex-shrink: 0; min-width: 70px; cursor: pointer; text-align: center; }
+.builder-row-cat { padding: 10px 2px 10px 8px; border-radius: 10px; font-size: 0.62rem; font-weight: 900; letter-spacing: 1px; color: #000; flex-shrink: 0; min-width: 70px; cursor: pointer; text-align: center; }
 .builder-row-cat.amber-glow { background: var(--amber-glow); }
 .builder-row-cat.neon-cyan { background: var(--neon-cyan); }
 .builder-row-cat.juice-glow { background: var(--juice-glow); }
@@ -223,6 +226,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-row-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
 .builder-row-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .builder-row-cat.tincture-herb { background: var(--tincture-herb); color: #fff; }
+.builder-row-cat.soda-fizz { background: var(--soda-fizz); color: #0d1f23; }
 .builder-row-remove { background: none; color: var(--text-muted); font-size: 1.4rem; padding: 0 4px; flex-shrink: 0; cursor: pointer; }
 .builder-add-ing { width: 100%; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.15); color: var(--text-muted); padding: 12px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; letter-spacing: 1px; margin-top: 10px; cursor: pointer; }
 .builder-add-ing:active { background: rgba(255,255,255,0.08); color: var(--text-main); }
@@ -642,6 +646,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .shelf-add-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
 .shelf-add-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .shelf-add-cat.tincture-herb { background: var(--tincture-herb); color: #fff; }
+.shelf-add-cat.soda-fizz { background: var(--soda-fizz); color: #0d1f23; }
 .shelf-add-abv { width: 64px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 8px; padding: 9px 6px; color: var(--nodee-gold); font-size: 0.95rem; font-weight: 700; text-align: center; }
 .shelf-add-abv-suffix { color: var(--text-muted); font-size: 0.85rem; }
 .shelf-add-actions { display: flex; gap: 10px; }
@@ -674,6 +679,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .shelf-cat-btn.bitters-rust { background: var(--bitters-rust); color: #fff; }
 .shelf-cat-btn.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .shelf-cat-btn.tincture-herb { background: var(--tincture-herb); color: #fff; }
+.shelf-cat-btn.soda-fizz { background: var(--soda-fizz); color: #0d1f23; }
 .shelf-abv-input { width: 34px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 5px; padding: 4px 2px; color: var(--nodee-gold); font-size: 0.72rem; font-weight: 700; text-align: center; flex-shrink: 0; -moz-appearance: textfield; }
 .shelf-abv-input::-webkit-outer-spin-button, .shelf-abv-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .shelf-abv-suffix { color: var(--text-muted); font-size: 0.6rem; flex-shrink: 0; margin-left: -3px; }
@@ -749,6 +755,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .ing-sugg.bitters-rust { border-color: rgba(192,86,74,0.6); }
 .ing-sugg.egg-silk { border-color: rgba(227,218,201,0.5); }
 .ing-sugg.tincture-herb { border-color: rgba(124,138,90,0.6); }
+.ing-sugg.soda-fizz { border-color: rgba(134,197,206,0.6); }
 /* Only the suggestion pill row wraps to its own line — the controls stay put.
    (A blanket flex-wrap pushed the remove × onto its own row on static entries.) */
 .builder-row { flex-wrap: wrap; align-items: center; }
@@ -757,7 +764,14 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-row-cat { min-width: 62px; padding: 10px 4px; font-size: 0.58rem; }
 .builder-row-remove { margin-left: auto; }
 .static-step { flex-shrink: 0; }
-.cat-caret { opacity: 0.55; font-size: 0.78em; margin-left: 2px; }
+/* A 7px glyph is not a tap target. The caret takes the pill's right edge,
+   full height, with a hairline divider so it reads as its own button. */
+.cat-caret { display: inline-block; opacity: 0.6; font-size: 0.85em; line-height: 1;
+             min-width: 10px; text-align: center;
+             padding: 11px 9px; margin: -11px -8px -11px 5px;
+             border-left: 1px solid rgba(0,0,0,0.28); }
+.cat-caret:active { opacity: 1; background: rgba(0,0,0,0.18); }
+.builder-row.has-step .cat-caret { min-width: 8px; padding: 11px 7px; margin: -11px -3px -11px 3px; }
 .cat-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 10px; vertical-align: -1px; }
 .cat-dot.amber-glow { background: var(--amber-glow); }
 .cat-dot.neon-cyan { background: var(--neon-cyan); }
@@ -769,10 +783,11 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .cat-dot.bitters-rust { background: var(--bitters-rust); }
 .cat-dot.egg-silk { background: var(--egg-silk); }
 .cat-dot.tincture-herb { background: var(--tincture-herb); }
+.cat-dot.soda-fizz { background: var(--soda-fizz); }
 .cat-dot.static-ruby { background: var(--static-ruby); }
 .builder-row.has-step { gap: 5px; }
 .builder-row.has-step .builder-row-name { flex: 1 1 70px; padding: 10px 8px; }
-.builder-row.has-step .builder-row-cat { min-width: 54px; padding: 10px 3px; font-size: 0.5rem; }
+.builder-row.has-step .builder-row-cat { min-width: 58px; padding: 10px 3px; font-size: 0.5rem; }
 .builder-row.has-step .builder-row-remove { margin-left: 0; padding: 0 1px; }
 .builder-row.has-step .static-step { padding: 1px; }
 .builder-row.has-step .static-step .ss-btn { padding: 4px 5px; font-size: 0.85rem; }
@@ -794,6 +809,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .static-step .ss-n { color: var(--text-main); font-weight: 800; font-size: 0.85rem; min-width: 16px; text-align: center; }
 
 .unit-pill.mixer-unit { background: rgba(155,138,196,0.18); color: var(--mixer-fizz); border: 1px solid rgba(155,138,196,0.4); }
+.unit-pill.mixer-unit.soda-fizz { background: rgba(134,197,206,0.16); color: var(--soda-fizz); border-color: rgba(134,197,206,0.4); }
 
 .builder-mocktail-name { background: rgba(255,255,255,0.05); border: 1px solid rgba(200,169,126,0.3); color: var(--nodee-gold); border-radius: 6px; padding: 4px 8px; font-size: 0.6rem; font-weight: 800; letter-spacing: 0.5px; cursor: pointer; margin-left: auto; margin-right: 8px; }
 
