@@ -911,20 +911,14 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .pz-otherrow { display: flex; gap: 6px; margin-bottom: 8px; }
 .pz-otherrow input { flex: 1; min-width: 0; background: rgba(255,255,255,0.04); border: 1px solid rgba(200,169,126,0.35); border-radius: 9px; color: var(--text-main); font-size: 0.9rem; font-family: 'JetBrains Mono', monospace; padding: 9px 12px; }
 .pz-otherset { background: var(--nodee-gold); color: var(--bg-oled); border: none; border-radius: 9px; padding: 0 16px; font-size: 0.62rem; font-weight: 900; letter-spacing: 1.5px; cursor: pointer; }
-.pz-spec { display: flex; align-items: center; gap: 8px; padding: 9px 12px; margin-bottom: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; cursor: pointer; }
-.pz-spec.touched { border-color: rgba(200,169,126,0.40); background: rgba(200,169,126,0.07); }
-.pz-lead { background: none; border: none; padding: 0; font-family: inherit; color: var(--nodee-gold); font-size: 0.78rem; font-weight: 900; letter-spacing: 0.5px; cursor: pointer; }
 .pz-dot { color: rgba(255,255,255,0.18); font-size: 0.7rem; }
-.pz-drv { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; letter-spacing: 0.4px; }
-.pz-swap { margin-left: auto; color: var(--text-muted); font-size: 0.8rem; opacity: 0.55; }
-.pz-specedit { display: flex; gap: 6px; margin-bottom: 8px; }
-.pz-specin { flex: 1; min-width: 0; padding: 9px 11px; background: rgba(0,0,0,0.30); border: 1px solid rgba(200,169,126,0.40); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.8rem; font-weight: 900; }
-.pz-specset { padding: 9px 16px; background: rgba(200,169,126,0.16); border: 1px solid rgba(200,169,126,0.55); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.6rem; font-weight: 900; letter-spacing: 1px; cursor: pointer; }
-.pz-savespec { width: 100%; padding: 8px; margin-bottom: 8px; background: none; border: 1px dashed rgba(200,169,126,0.40); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
+.pz-savespec { width: 100%; padding: 9px; margin: 10px 0 2px; background: none; border: 1px dashed rgba(200,169,126,0.40); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
 .pz-baseline { font-size: 0.53rem; font-weight: 900; letter-spacing: 2px; color: var(--text-muted); margin: 10px 0 2px; }
 #preps-list .ir.pz-is-base span, #preps-list .ir.pz-is-base b { color: #6a6a6a; }
 .pz-num { background: none; border: none; padding: 0 1px 1px; font: inherit; color: inherit; cursor: pointer; border-bottom: 1px dashed rgba(200,169,126,0.45); }
 .pz-num:active { color: var(--nodee-gold); }
+.pz-at { color: rgba(255,255,255,0.18); }
+.pz-num[data-k="ratio"] { color: var(--nodee-gold); font-weight: 700; }
 #preps-list .ir.tot .pz-num { color: var(--nodee-gold); }
 .pz-numedit { display: flex; align-items: center; gap: 7px; margin: 2px 0 8px; padding: 8px 10px; background: rgba(200,169,126,0.06); border: 1px solid rgba(200,169,126,0.28); border-radius: 9px; }
 .pz-numlbl { flex-shrink: 0; font-size: 0.52rem; font-weight: 900; letter-spacing: 1.4px; color: var(--nodee-gold); text-transform: uppercase; }

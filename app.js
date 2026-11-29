@@ -984,9 +984,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // A nudge applies to the batch in front of you, not to the house spec — the
     // spec only moves when you say so.
     const prepOverride = new Map();   // id -> effective Bx for this batch
-    const prepMode = new Map();       // id -> 'brix' | 'ratio'
     const effBrix = (p) => prepOverride.has(p.id) ? prepOverride.get(p.id) : p.brix;
-    const specMode = (p) => prepMode.get(p.id) || 'brix';
 
     function computePrep(p, baseAmt) {
         const bp = basePart(p);
@@ -1050,55 +1048,18 @@ document.addEventListener('DOMContentLoaded', () => {
         list.appendChild(add);
     }
 
-    // The readout is the control. Bright is what you are working to, grey is what
-    // falls out of it — tap to swap which leads, tap the bright number to change it.
-    function specPillHtml(p) {
+    // The spec only moves when you say so: tonight's jug can drift from the house
+    // number all it likes, and this is the one place that writes it back.
+    function saveSpecHtml(p) {
         if (!p.baseBrix || !effBrix(p)) return '';
-        const bx = effBrix(p), X = bxToRatio(bx, p.baseBrix);
-        const ratioLed = specMode(p) === 'ratio';
-        const drift = Math.abs(bx - p.brix) > 0.05;
-        return `<div class="pz-spec${drift ? ' touched' : ''}">`
-             + `<button class="pz-lead">${ratioLed ? r1(X) + ' : 1' : r1(bx) + ' Bx'}</button>`
-             + `<span class="pz-dot">·</span>`
-             + `<span class="pz-drv">${ratioLed ? r1(bx) + ' Bx' : r1(X) + ' : 1'}</span>`
-             + `<span class="pz-swap">\u21C4</span></div>`
-             + `<div class="pz-specedit hidden">`
-             + `<input type="number" inputmode="decimal" class="pz-specin" value="${ratioLed ? r1(X) : r1(bx)}">`
-             + `<button class="pz-specset">SET</button></div>`
-             + (drift ? `<button class="pz-savespec">SAVE AS NEW DEFAULT \u00b7 spec is ${r1(p.brix)} Bx</button>` : '');
+        return Math.abs(effBrix(p) - p.brix) > 0.05
+            ? `<button class="pz-savespec">SAVE AS NEW DEFAULT \u00b7 spec is ${r1(p.brix)} Bx</button>` : '';
     }
 
-    function bindSpecPill(body, p, draw) {
-        const pill = body.querySelector('.pz-spec');
-        if (!pill) return;
-        pill.addEventListener('click', (e) => {
-            if (e.target.classList.contains('pz-lead')) return;
-            triggerHaptic('light');
-            prepMode.set(p.id, specMode(p) === 'ratio' ? 'brix' : 'ratio');
-            draw();
-        });
-        body.querySelector('.pz-lead').addEventListener('click', (e) => {
-            e.stopPropagation();
-            triggerHaptic('light');
-            const ed = body.querySelector('.pz-specedit');
-            ed.classList.toggle('hidden');
-            if (!ed.classList.contains('hidden')) ed.querySelector('.pz-specin').focus();
-        });
-        const set = () => {
-            const v = parseFloat(body.querySelector('.pz-specin').value);
-            if (!(v > 0)) return;
-            triggerHaptic('light');
-            const bx = specMode(p) === 'ratio' ? ratioToBx(v, p.baseBrix) : v;
-            if (bx <= 0 || bx >= p.baseBrix) return;   // a syrup cannot be sweeter than its base
-            prepOverride.set(p.id, bx);
-            draw();
-        };
-        body.querySelector('.pz-specset').addEventListener('click', set);
-        body.querySelector('.pz-specin').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') { e.preventDefault(); set(); }
-        });
+    function bindSaveSpec(body, p) {
         const save = body.querySelector('.pz-savespec');
-        if (save) save.addEventListener('click', () => {
+        if (!save) return;
+        save.addEventListener('click', () => {
             triggerHaptic('heavy');
             p.brix = r1(effBrix(p));
             prepOverride.delete(p.id);
@@ -1121,6 +1082,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (key === 'water') return { brix: bb * baseAmt / (baseAmt + v) };
             if (key === 'total') return v > baseAmt * 0 ? { baseAmt: v * bx / bb } : null;
             if (key === 'bx')    return v < bb ? { brix: v } : null;
+            if (key === 'ratio') return { brix: ratioToBx(v, bb) };
             return null;
         }
         if (key === 'base') return { baseAmt: v };
@@ -1155,6 +1117,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const { rows, total } = computePrep(p, baseAmt);
             const chips = [def / 2, def, def * 2];
             const tu = bp.unit === 'ml' ? 'ml' : 'g';
+            // The ratio is not a separate readout any more — it rides on the water
+            // line, which is the only line it describes.
+            const bxNow = effBrix(p);
+            const ratioN = (p.baseBrix && bxNow) ? r1(bxToRatio(bxNow, p.baseBrix)) : null;
             // Any number that can be solved for is a button, marked with a dotted
             // underline. Tapping one opens a single editor under that row.
             const numCell = (key, label) => key
@@ -1173,13 +1139,19 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="number" inputmode="decimal" class="pz-otherin" placeholder="${bp.unit || 'g'}" value="${chips.some(c => Math.abs(c - baseAmt) < 0.01) ? '' : Math.round(baseAmt)}">
                     <button class="pz-otherset">SET</button>
                 </div>
-                ${specPillHtml(p)}
                 <div class="pz-baseline">YOU HAVE ${fmtAmt(baseAmt, bp.unit)} ${String(bp.ing || '').toUpperCase()}</div>
-                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${numCell(r.key, r.txt)}</b></div>`
-                    + editRow(r.key, r.ing, r1(r.raw), r.unit)).join('')}
-                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}${effBrix(p) ? '<span class="pz-dot"> · </span>' + numCell('bx', r1(effBrix(p)) + ' Bx') : ''}</b></div>`
+                ${rows.map(r => {
+                    const onWater = r.key === 'water' && ratioN != null;
+                    return `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}`
+                        + (onWater ? `<span class="pz-at"> · </span>${numCell('ratio', ratioN + ' : 1')}` : '')
+                        + `</span><b>${numCell(r.key, r.txt)}</b></div>`
+                        + editRow(r.key, r.ing, r1(r.raw), r.unit)
+                        + (onWater ? editRow('ratio', 'Ratio', ratioN, ': 1') : '');
+                }).join('')}
+                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}${bxNow ? '<span class="pz-dot"> · </span>' + numCell('bx', r1(bxNow) + ' Bx') : ''}</b></div>`
                     + editRow('total', 'Makes', Math.round(total), tu)
-                    + (effBrix(p) ? editRow('bx', 'Strength', r1(effBrix(p)), 'Bx') : '') : ''}
+                    + (bxNow ? editRow('bx', 'Strength', r1(bxNow), 'Bx') : '') : ''}
+                ${saveSpecHtml(p)}
                 ${p.method ? `<div class="prep-method">${p.method}</div>` : ''}
                 ${p.brix ? `<button class="pz-fixbtn">MEASURE &amp; FIX</button><div class="pz-fix hidden">
                     <div class="pz-fixrow"><span>Batch weight</span><input type="number" inputmode="decimal" class="pz-fixwt" placeholder="g" value="${total != null ? Math.round(total) : ''}"></div>
@@ -1187,7 +1159,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <div class="pz-fixout"></div></div>` : ''}
                 <div class="pz-acts"><button class="pz-act pz-edit">EDIT</button><button class="pz-act pz-del">DELETE</button></div>`;
 
-            bindSpecPill(body, p, draw);
+            bindSaveSpec(body, p);
             body.querySelectorAll('.pz-num').forEach(b => b.addEventListener('click', () => {
                 triggerHaptic('light');
                 const k = b.getAttribute('data-k');
