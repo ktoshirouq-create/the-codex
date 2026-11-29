@@ -42,6 +42,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const LIQUEUR_KEYS = ['liqueur', 'licor', 'amaro', 'campari', 'aperol', 'vermouth', 'cointreau', 'triple sec', 'chartreuse', 'bénédictine', 'benedictine', 'maraschino', 'amaretto', 'disaronno', 'dissarono', 'kahlua', 'tia maria', 'baileys', 'crème de', 'creme de', 'sambuca', 'absinthe', 'pastis', 'sherry', 'port', 'madeira', 'lillet', 'suze', 'fernet', 'jägermeister', 'jagermeister', 'drambuie', 'galliano', 'frangelico', 'midori', 'curaçao', 'curacao', 'st-germain', 'st. germain', 'bitters', 'angostura', 'peychaud', 'wine', 'champagne', 'prosecco', 'cava'];
     const JUICE_KEYS = ['juice', 'lemon', 'lime', 'orange', 'grapefruit', 'pineapple', 'cranberry', 'apple', 'tomato', 'water', 'soda', 'tonic', 'cola', 'ginger beer', 'coconut', 'milk', 'cream', 'egg', 'yuzu', 'passion', 'mango', 'raspberry', 'strawberry', 'blackberry', 'blueberry', 'watermelon', 'cucumber', 'kiwi', 'lychee', 'guava', 'peach', 'pear', 'rhubarb', 'beetroot', 'carrot', 'fig'];
 
+    // Bitters, egg white and the odds and ends all behave the same way: counted
+    // in dashes, never part of the drink's volume. They only differ in what they
+    // are, so the behaviour lives in one predicate and the categories stay free
+    // to carry their own label and colour.
+    const DASH_CATS = ['static-ruby', 'bitters-rust', 'egg-silk'];
+    const isDashCat = (c) => DASH_CATS.includes(c);
+
     function categorizeIngredient(name) {
         const low = (name || '').toLowerCase().trim();
         if (!low) return 'amber-glow';
@@ -52,8 +59,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/espresso\s*batch/.test(low)) return 'coffee-dark';
         if (/espresso|cold\s*brew|coffee/.test(low)) return 'coffee-dark';
         if (/puree/.test(low)) return 'puree-mango';
-        if (/soda|sparkling|tonic|sprite|cola|coke|ginger beer|ginger ale|fever.?tree|mystic|lemonade|seltzer|club soda|mixer/.test(low)) return 'mixer-fizz';
-        if (/bitters|angostura|ango|peychaud|egg white|^egg$|tincture|saline|absinthe rinse/.test(low)) return 'static-ruby';
+        // Before the mixer rule: "chocolate bitters" contains "cola", and a bitters
+        // bottle is never a mixer.
+        if (/bitters|angostura|ango\b|peychaud/.test(low)) return 'bitters-rust';
+        if (/egg\s*white|^egg$|aquafaba|foamer|vegan foam/.test(low)) return 'egg-silk';
+        if (/tincture|saline|absinthe rinse/.test(low)) return 'static-ruby';
+        if (/soda|sparkling|tonic|sprite|\bcola\b|\bcoke\b|ginger beer|ginger ale|fever.?tree|mystic|lemonade|seltzer|club soda|mixer/.test(low)) return 'mixer-fizz';
         if (SYRUP_KEYS.some(k => low.includes(k))) return 'magenta-glow';
         if (LIQUEUR_KEYS.some(k => low.includes(k))) return 'neon-cyan';
         if (JUICE_KEYS.some(k => low.includes(k))) return 'juice-glow';
@@ -171,7 +182,10 @@ document.addEventListener('DOMContentLoaded', () => {
         options.forEach(opt => {
             const item = document.createElement('div');
             item.className = 'modal-item';
-            item.innerText = opt.label;
+            if (opt.dot) {
+                item.innerHTML = `<span class="cat-dot ${opt.dot}"></span>`;
+                item.appendChild(document.createTextNode(opt.label));
+            } else item.innerText = opt.label;
             item.onclick = () => { triggerHaptic(); onSelect(opt.value, opt.label, opt.data); closeSelectModal(); };
             list.appendChild(item);
         });
@@ -523,7 +537,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 recipeVault = {};
                 data.forEach(row => {
                     if(!recipeVault[row.cocktailName]) recipeVault[row.cocktailName] = [];
-                    recipeVault[row.cocktailName].push({ name: row.ingredientName, amount: row.amount, color: row.categoryTag, unit: row.unit });
+                    let tag = row.categoryTag;
+                    if (tag === 'static-ruby') {
+                        const re = categorizeIngredient(row.ingredientName);
+                        if (re === 'bitters-rust' || re === 'egg-silk') tag = re;
+                    }
+                    recipeVault[row.cocktailName].push({ name: row.ingredientName, amount: row.amount, color: tag, unit: row.unit });
                 });
                 vaultLive = true;
                 try { localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(recipeVault)); } catch {}
@@ -578,7 +597,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     html += `<span class="ing-amount">top</span></div>`;
                 } else if (isClarifyRow(ing)) {
                     html += `<span class="ing-amount">${Math.round((ing.amount || 0) * round)}ml <span class="unit-note">clarify</span></span></div>`;
-                } else if (ing.color === 'static-ruby') {
+                } else if (isDashCat(ing.color)) {
                     html += `<span class="ing-amount">${Math.round((ing.amount || 0) * round)} ${ing.unit || 'dash'}</span></div>`;
                 } else {
                     html += `<span class="ing-amount">${formatAmount(ing.amount * round)}ml</span></div>`;
@@ -586,7 +605,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             // Total yield for the round (static items excluded — dashes aren't volume)
             const mainTotal = mainIngs
-                .filter(i => i.color !== 'static-ruby' && !isToppedRow(i))
+                .filter(i => !isDashCat(i.color) && !isToppedRow(i))
                 .reduce((s, i) => s + (i.amount || 0) * round, 0);
             if (mainTotal > 0) {
                 const perDrink = round > 0 ? mainTotal / round : mainTotal;
@@ -614,7 +633,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // to taste) so they always render at bottle scale. Alternate recipes
                 // like a Mocktail are made per serve and scale with SERVES instead.
                 const isBatch = isBatchSection(label) || isStandaloneName(sbName);
-                const ratioSum = sbIngs.filter(i => i.color !== 'static-ruby' && !isToppedRow(i))
+                const ratioSum = sbIngs.filter(i => !isDashCat(i.color) && !isToppedRow(i))
                                        .reduce((s, i) => s + (i.amount || 0), 0);
                 const bottleML = getBatchSize(sbName);
                 const mode = getBatchMode(sbName);
@@ -642,7 +661,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         amtHtml = 'top';
                     } else if (isClarifyRow(ing)) {
                         amtHtml = `${formatAmount(Math.round((ing.amount || 0) * factor))}ml <span class="unit-note">clarify</span>`;
-                    } else if (ing.color === 'static-ruby') {
+                    } else if (isDashCat(ing.color)) {
                         amtHtml = `${ing.amount || 0} ${ing.unit || 'dash'}`;
                     } else {
                         amtHtml = `${formatAmount(Math.round((ing.amount || 0) * factor))}ml`;
@@ -703,7 +722,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'static-ruby': 8 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'egg-silk': 9, 'static-ruby': 10 };
         // --- FILTER + SEARCH ---
         const q = (vaultQuery || '').toLowerCase().trim();
         const specHasMocktail = (name) => specs.some(s => s.startsWith(name + ' — ') && isMocktailSection(s.slice(name.length + 3)));
@@ -755,7 +774,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         toRender.forEach(cocktail => {
-            recipeVault[cocktail].sort((a, b) => (catOrder[a.color] || 10) - (catOrder[b.color] || 10));
+            recipeVault[cocktail].sort((a, b) => (catOrder[a.color] || 20) - (catOrder[b.color] || 20));
             let subBatches = specs.filter(s => s.startsWith(cocktail + ' — '));
             // In the MOCKTAILS view, show only the mocktail recipe — you're asking
             // "what can I make for someone not drinking", not for the spirit version.
@@ -781,7 +800,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ref = `${STANDALONE_OWNER} — ${ing.name}`;
                 if (recipeVault[ref] && !subBatches.includes(ref)) subBatches.push(ref);
             });
-            subBatches.forEach(sb => recipeVault[sb].sort((a, b) => (catOrder[a.color] || 10) - (catOrder[b.color] || 10)));
+            subBatches.forEach(sb => recipeVault[sb].sort((a, b) => (catOrder[a.color] || 20) - (catOrder[b.color] || 20)));
 
             // Group header whenever the drink type changes (batches keep their own)
             const grpKey = isStandaloneName(cocktail) ? 'batches' : getDrinkType(cocktail);
@@ -1436,13 +1455,23 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('add-batch-btn')?.classList.toggle('hidden', isBatch);
         document.getElementById('add-section-btn')?.classList.toggle('hidden', isBatch);
     }
-    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'static-ruby': 'OTHER' };
+    // Ten categories is too many to tap through. The pill still cycles, but the
+    // caret opens the lot so you can go straight to the one you want.
+    function pickCategory(cats, current, apply) {
+        openSelectModal('CATEGORY', cats.map(c => ({
+            label: (catLabels[c] || c) + (c === current ? '   \u2713' : ''),
+            value: c, dot: c
+        })), (val) => { if (val !== current) apply(val); });
+    }
+
+    const CAT_CARET = ' <span class="cat-caret">\u25BE</span>';
+    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     // 'clarify' takes a real ml amount (milk for a milk-clarified batch) and
     // scales with the batch, but is EXCLUDED from the yield total — it comes
     // back out as curds, so counting it would corrupt every per-bottle figure.
     const STATIC_UNITS = ['dash', 'squeeze', 'clarify'];
-    const isClarify = (x) => x && x.cat === 'static-ruby' && x.unit === 'clarify';
-    const isClarifyRow = (r) => r && r.color === 'static-ruby' && r.unit === 'clarify';
+    const isClarify = (x) => x && isDashCat(x.cat) && x.unit === 'clarify';
+    const isClarifyRow = (r) => r && isDashCat(r.color) && r.unit === 'clarify';
     // Mixers are normally topped, not measured — but can be given an ml amount
     // when they're part of a batch rather than poured at service.
     const MIXER_UNITS = ['top', 'ml'];
@@ -1481,10 +1510,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const rowsEl = sectionEl.querySelector('.builder-rows');
             sec.ingredients.forEach((ing, ingIdx) => {
                 const row = document.createElement('div');
-                row.className = 'builder-row';
+                row.className = 'builder-row' + (isDashCat(ing.cat) ? ' has-step' : '');
                 
                 let amountHtml = '';
-                if (ing.cat === 'static-ruby') {
+                if (isDashCat(ing.cat)) {
                     const u = ing.unit || 'dash';
                     // 'top' has no meaningful count — hide the number input entirely
                     const countInput = u === 'top' ? ''
@@ -1512,11 +1541,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.innerHTML = `
                     ${amountHtml}
                     <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
-                    <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}</button>
+                    <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                     <button class="builder-row-remove">×</button>
                 `;
                 
-                if (ing.cat === 'static-ruby') {
+                if (isDashCat(ing.cat)) {
                     const clarInput = row.querySelector('.builder-row-amount');
                     if (clarInput) clarInput.addEventListener('input', e => {
                         builderState.sections[secIdx].ingredients[ingIdx].amount = parseFloat(e.target.value) || 0;
@@ -1587,20 +1616,22 @@ document.addEventListener('DOMContentLoaded', () => {
                     const shouldUpdate = detectedCat && detectedCat !== currentCat && (shelfHit || currentCat === 'amber-glow');
                     if (shouldUpdate) {
                         builderState.sections[secIdx].ingredients[ingIdx].cat = detectedCat;
-                        if (detectedCat === 'static-ruby' || currentCat === 'static-ruby') {
+                        if (isDashCat(detectedCat) !== isDashCat(currentCat)) {
                             renderBuilder();
                         } else {
                             const catBtn = row.querySelector('.builder-row-cat');
                             catBtn.className = `builder-row-cat ${detectedCat}`;
-                            catBtn.innerText = catLabels[detectedCat] || 'SPIRIT';
+                            catBtn.innerHTML = (catLabels[detectedCat] || 'SPIRIT') + CAT_CARET;
                         }
                     }
                 });
-                row.querySelector('.builder-row-cat').addEventListener('click', () => {
+                row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
-                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'static-ruby'];
+                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
                 const current = builderState.sections[secIdx].ingredients[ingIdx].cat;
-                    const next = cats[(cats.indexOf(current) + 1) % cats.length];
+                if (ev.target.closest('.cat-caret')) { pickCategory(cats, current, applyCat); return; }
+                applyCat(cats[(cats.indexOf(current) + 1) % cats.length]);
+                function applyCat(next) {
                     builderState.sections[secIdx].ingredients[ingIdx].cat = next;
                     if (next === 'mixer-fizz') {
                         const t = builderState.sections[secIdx].ingredients[ingIdx];
@@ -1608,16 +1639,17 @@ document.addEventListener('DOMContentLoaded', () => {
                         renderBuilder();
                         return;
                     }
-                    if (next === 'static-ruby' && !builderState.sections[secIdx].ingredients[ingIdx].amount) {
+                    if (isDashCat(next) && !builderState.sections[secIdx].ingredients[ingIdx].amount) {
                         builderState.sections[secIdx].ingredients[ingIdx].amount = 1;
                     }
-                    if (next === 'static-ruby' || current === 'static-ruby') {
+                    if (isDashCat(next) || isDashCat(current)) {
                         renderBuilder(); // Re-render to toggle the static input UI
                     } else {
                         const btn = row.querySelector('.builder-row-cat');
                         btn.className = `builder-row-cat ${next}`;
-                        btn.innerText = catLabels[next];
+                        btn.innerHTML = catLabels[next] + CAT_CARET;
                     }
+                }
                 });
                 row.querySelector('.builder-row-remove').addEventListener('click', () => {
                     triggerHaptic('light');
@@ -1907,7 +1939,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 (mainSec ? mainSec.ingredients : []).forEach(ing => {
                     // Static rows (dash / squeeze / top) are counted, not measured —
                     // they can sit at 0 and must NOT be silently dropped on save.
-                    const isStatic = ing.cat === 'static-ruby';
+                    const isStatic = isDashCat(ing.cat);
                     if (!ing.name.trim()) return;
                     if (!isStatic && !ing.amount) return;
                     payload.push({
@@ -1916,7 +1948,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
                         bottleSize: 0,
                         categoryTag: ing.cat,
-                        unit: ing.cat === 'static-ruby' ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
+                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
                     });
                 });
                 setBatchMode(fullName, 'bottle');
@@ -1951,7 +1983,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 sec.ingredients.forEach(ing => {
                     // Static rows (dash / squeeze / top) are counted, not measured —
                     // they can sit at 0 and must NOT be silently dropped on save.
-                    const isStatic = ing.cat === 'static-ruby';
+                    const isStatic = isDashCat(ing.cat);
                     if (!ing.name.trim()) return;
                     if (!isStatic && !ing.amount) return;
                     payload.push({
@@ -1960,7 +1992,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
                         bottleSize: 0,
                         categoryTag: ing.cat,
-                        unit: ing.cat === 'static-ruby' ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
+                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (ing.cat === 'mixer-fizz' ? (ing.unit || 'top') : '')
                     });
                 });
             });
@@ -2071,7 +2103,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (mainRef && mainRef.amount > 0) {
                 batchBuilderState.perDrink = mainRef.amount;
             } else {
-                batchBuilderState.perDrink = batchBuilderState.ingredients.filter(i => i.cat !== 'static-ruby' && !isTopped(i)).reduce((sum, ing) => sum + (ing.amount || 0), 0);
+                batchBuilderState.perDrink = batchBuilderState.ingredients.filter(i => !isDashCat(i.cat) && !isTopped(i)).reduce((sum, ing) => sum + (ing.amount || 0), 0);
             }
         }
     }
@@ -2226,7 +2258,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (newMode === batchBuilderState.mode) return;
                 triggerHaptic('light');
                 const sum = batchBuilderState.ingredients
-                    .filter(i => i.cat !== 'static-ruby' && !isTopped(i))
+                    .filter(i => !isDashCat(i.cat) && !isTopped(i))
                     .reduce((s, i) => s + (i.amount || 0), 0);
                 const bottle = batchBuilderState.bottleML || BATCH_BOTTLE_ML;
                 if (sum > 0) {
@@ -2236,7 +2268,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         ? (bottle / sum)
                         : ((batchBuilderState.perDrink > 0 ? batchBuilderState.perDrink : sum) / sum);
                     batchBuilderState.ingredients.forEach(i => {
-                        if (i.cat !== 'static-ruby' && !isTopped(i)) i.amount = Math.round((i.amount || 0) * f);
+                        if (!isDashCat(i.cat) && !isTopped(i)) i.amount = Math.round((i.amount || 0) * f);
                     });
                 }
                 batchBuilderState.mode = newMode;
@@ -2297,7 +2329,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.className = 'builder-row';
             
             let amountHtml = '';
-            if (ing.cat === 'static-ruby') {
+            if (isDashCat(ing.cat)) {
                 const u = ing.unit || 'dash';
                 const countInput = u === 'top' ? ''
                     : u === 'clarify'
@@ -2324,11 +2356,11 @@ document.addEventListener('DOMContentLoaded', () => {
             row.innerHTML = `
                 ${amountHtml}
                 <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
-                <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}</button>
+                <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                 <button class="builder-row-remove">×</button>
             `;
             
-            if (ing.cat === 'static-ruby') {
+            if (isDashCat(ing.cat)) {
                 const clarInput2 = row.querySelector('.builder-row-amount');
                 if (clarInput2) clarInput2.addEventListener('input', e => {
                     batchBuilderState.ingredients[idx].amount = parseFloat(e.target.value) || 0;
@@ -2405,14 +2437,14 @@ document.addEventListener('DOMContentLoaded', () => {
                         batchBuilderState.ingredients[idx].cat = detected;
                         const btn = row.querySelector('.builder-row-cat');
                         btn.className = `builder-row-cat ${detected}`;
-                        btn.innerText = catLabels[detected] || 'SPIRIT';
+                        btn.innerHTML = (catLabels[detected] || 'SPIRIT') + CAT_CARET;
                     }
                 }
             });
-            row.querySelector('.builder-row-cat').addEventListener('click', () => {
+            row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
                 
-                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'static-ruby'];
+                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
                 if (BATCH_CONFIG[batchBuilderState.type]) {
                     cats = BATCH_CONFIG[batchBuilderState.type].allowedCategories;
                 } else if (batchBuilderState.type === 'Mocktail') {
@@ -2432,17 +2464,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 const current = batchBuilderState.ingredients[idx].cat;
                 let curIdx = cats.indexOf(current);
                 if (curIdx === -1) curIdx = 0;
-                
-                const next = cats[(curIdx + 1) % cats.length];
-                batchBuilderState.ingredients[idx].cat = next;
-                
-                if (next === 'static-ruby' || current === 'static-ruby') {
-                    renderBatchIngredients(); 
-                } else {
-                    const btn = row.querySelector('.builder-row-cat');
-                    btn.className = `builder-row-cat ${next}`;
-                    btn.innerText = catLabels[next];
-                }
+
+                const applyCat = (next) => {
+                    batchBuilderState.ingredients[idx].cat = next;
+                    if (isDashCat(next) || isDashCat(current)) {
+                        renderBatchIngredients();
+                    } else {
+                        const btn = row.querySelector('.builder-row-cat');
+                        btn.className = `builder-row-cat ${next}`;
+                        btn.innerHTML = catLabels[next] + CAT_CARET;
+                    }
+                };
+                if (ev.target.closest('.cat-caret')) { pickCategory(cats, current, applyCat); return; }
+                applyCat(cats[(curIdx + 1) % cats.length]);
             });
             row.querySelector('.builder-row-remove').addEventListener('click', () => {
                 triggerHaptic('light');
@@ -2469,7 +2503,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateBatchYieldDisplay() {
         const autoSum = document.getElementById('batch-auto-sum');
         if (!autoSum || !batchBuilderState) return;
-        const total = batchBuilderState.ingredients.filter(i => i.cat !== 'static-ruby' && !isTopped(i)).reduce((s, i) => s + (i.amount || 0), 0);
+        const total = batchBuilderState.ingredients.filter(i => !isDashCat(i.cat) && !isTopped(i)).reduce((s, i) => s + (i.amount || 0), 0);
         autoSum.innerText = `${total.toFixed(1).replace(/\.0$/, '')} ml`;
         const readout = document.getElementById('batch-drinks-readout');
         if (readout) {
@@ -2537,7 +2571,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const SHELF_KEY = 'codex_shelf_v1';
     let shelfData = {};
     let shelfAddState = null;
-    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'static-ruby': 'OTHER' };
+    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'mixer-fizz': 0, 'static-ruby': 45 };
 
     function loadShelf() {
@@ -2651,7 +2685,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (changed) saveShelf();
     };
 
-    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'static-ruby'];
+    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
 
     function toggleShelfAddForm() {
         const form = document.getElementById('shelf-add-form');
@@ -2705,9 +2739,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = document.getElementById('shelf-list');
         if (!list) return;
         list.innerHTML = '';
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'static-ruby': 8 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'egg-silk': 9, 'static-ruby': 10 };
         const entries = Object.entries(shelfData).sort((a, b) => {
-            const oa = catOrder[a[1].category] || 10, ob = catOrder[b[1].category] || 10;
+            const oa = catOrder[a[1].category] || 20, ob = catOrder[b[1].category] || 20;
             return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);
         });
         if (!entries.length) {
@@ -4154,7 +4188,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const specName = task.linkedSection
             ? `${task.linkedSpec} — ${task.linkedSection}`
             : task.linkedSpec;
-        const ings = (recipeVault[specName] || []).filter(i => i.color !== 'static-ruby' && !isToppedRow(i));
+        const ings = (recipeVault[specName] || []).filter(i => !isDashCat(i.color) && !isToppedRow(i));
         wrap.innerHTML = '';
         if (!ings.length) {
             wrap.innerHTML = `<div class="batch-card-note">${vaultLive ? 'No ingredients found for this batch.' : "Can't reach the Codex — pull to refresh."}</div>`;
@@ -5510,7 +5544,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const ings = (recipeVault[specName] || []).filter(i => !isToppedRow(i));
         if (!ings.length) { openRestockAddSheet(); return; }   // mise or unlinked → typed add
 
-        const perDrinkTotal = ings.filter(i => i.color !== 'static-ruby').reduce((s, i) => s + (i.amount || 0), 0);
+        const perDrinkTotal = ings.filter(i => !isDashCat(i.color)).reduce((s, i) => s + (i.amount || 0), 0);
         const bottleML = task.bottleML || getBatchSize(specName);
         const mode = getBatchMode(specName);
         const factor = (mode === 'bottle' || perDrinkTotal <= 0) ? 1 : (bottleML / perDrinkTotal);

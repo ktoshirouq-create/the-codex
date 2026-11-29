@@ -12,6 +12,8 @@
     --puree-mango: #E8743B;
     --mixer-fizz: #9B8AC4;
     --static-ruby: #8C1C20;
+    --bitters-rust: #C0564A;
+    --egg-silk: #E3DAC9;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -140,9 +142,13 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .coffee-dark .ing-amount { color: var(--coffee-dark); }
 .puree-mango .ing-amount { color: var(--puree-mango); }
 .static-ruby .ing-amount { color: var(--static-ruby); }
+.bitters-rust .ing-amount { color: var(--bitters-rust); }
+.egg-silk .ing-amount { color: var(--egg-silk); }
 
 .builder-row-cat.puree-mango, .stage-cat.puree-mango { background: var(--puree-mango); }
 .builder-row-cat.static-ruby, .stage-cat.static-ruby { background: var(--static-ruby); color: #fff; }
+.builder-row-cat.bitters-rust, .stage-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
+.builder-row-cat.egg-silk, .stage-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 
 /* Wash & Mod Pills */
 .wash-pill, .mod-pill, .view-pill { flex: 1; background: transparent; border: none; color: var(--text-muted); padding: 12px 0; border-radius: 10px; font-size: 0.85rem; font-weight: 800; letter-spacing: 1px; text-align: center; transition: color 0.25s ease; cursor: pointer; position: relative; z-index: 2; }
@@ -211,6 +217,8 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-row-cat.coffee-dark { background: var(--coffee-dark); color: #fff; }
 .builder-row-cat.puree-mango { background: var(--puree-mango); }
 .builder-row-cat.static-ruby { background: var(--static-ruby); color: #fff; }
+.builder-row-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
+.builder-row-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .builder-row-remove { background: none; color: var(--text-muted); font-size: 1.4rem; padding: 0 4px; flex-shrink: 0; cursor: pointer; }
 .builder-add-ing { width: 100%; background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.15); color: var(--text-muted); padding: 12px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; letter-spacing: 1px; margin-top: 10px; cursor: pointer; }
 .builder-add-ing:active { background: rgba(255,255,255,0.08); color: var(--text-main); }
@@ -627,6 +635,8 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .shelf-add-cat.coffee-dark { background: var(--coffee-dark); color: #fff; }
 .shelf-add-cat.puree-mango { background: var(--puree-mango); }
 .shelf-add-cat.static-ruby { background: var(--static-ruby); color: #fff; }
+.shelf-add-cat.bitters-rust { background: var(--bitters-rust); color: #fff; }
+.shelf-add-cat.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .shelf-add-abv { width: 64px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 8px; padding: 9px 6px; color: var(--nodee-gold); font-size: 0.95rem; font-weight: 700; text-align: center; }
 .shelf-add-abv-suffix { color: var(--text-muted); font-size: 0.85rem; }
 .shelf-add-actions { display: flex; gap: 10px; }
@@ -656,6 +666,8 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .shelf-cat-btn.coffee-dark { background: var(--coffee-dark); color: #fff; }
 .shelf-cat-btn.puree-mango { background: var(--puree-mango); }
 .shelf-cat-btn.static-ruby { background: var(--static-ruby); color: #fff; }
+.shelf-cat-btn.bitters-rust { background: var(--bitters-rust); color: #fff; }
+.shelf-cat-btn.egg-silk { background: var(--egg-silk); color: #1a1a1a; }
 .shelf-abv-input { width: 34px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 5px; padding: 4px 2px; color: var(--nodee-gold); font-size: 0.72rem; font-weight: 700; text-align: center; flex-shrink: 0; -moz-appearance: textfield; }
 .shelf-abv-input::-webkit-outer-spin-button, .shelf-abv-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .shelf-abv-suffix { color: var(--text-muted); font-size: 0.6rem; flex-shrink: 0; margin-left: -3px; }
@@ -728,6 +740,8 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .ing-sugg.magenta-glow { border-color: rgba(176,106,139,0.5); }
 .ing-sugg.puree-mango { border-color: rgba(232,116,59,0.5); }
 .ing-sugg.static-ruby { border-color: rgba(140,28,32,0.6); }
+.ing-sugg.bitters-rust { border-color: rgba(192,86,74,0.6); }
+.ing-sugg.egg-silk { border-color: rgba(227,218,201,0.5); }
 /* Only the suggestion pill row wraps to its own line — the controls stay put.
    (A blanket flex-wrap pushed the remove × onto its own row on static entries.) */
 .builder-row { flex-wrap: wrap; align-items: center; }
@@ -736,6 +750,21 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-row-cat { min-width: 62px; padding: 10px 4px; font-size: 0.58rem; }
 .builder-row-remove { margin-left: auto; }
 .static-step { flex-shrink: 0; }
+.cat-caret { opacity: 0.55; font-size: 0.78em; margin-left: 2px; }
+.cat-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 10px; vertical-align: -1px; }
+.cat-dot.amber-glow { background: var(--amber-glow); }
+.cat-dot.neon-cyan { background: var(--neon-cyan); }
+.cat-dot.juice-glow { background: var(--juice-glow); }
+.cat-dot.magenta-glow { background: var(--magenta-glow); }
+.cat-dot.coffee-dark { background: var(--coffee-dark); }
+.cat-dot.puree-mango { background: var(--puree-mango); }
+.cat-dot.mixer-fizz { background: var(--mixer-fizz); }
+.cat-dot.bitters-rust { background: var(--bitters-rust); }
+.cat-dot.egg-silk { background: var(--egg-silk); }
+.cat-dot.static-ruby { background: var(--static-ruby); }
+.builder-row.has-step .builder-row-name { flex: 1 1 30px; padding: 10px 8px; }
+.builder-row.has-step .builder-row-cat { min-width: 56px; padding: 10px 3px; font-size: 0.52rem; }
+.builder-row.has-step .builder-row-remove { margin-left: 0; }
 .unit-pill { flex-shrink: 0; }
 
 /* --- MIXER category (soda, sparkling, tonic, Mystic Mango...) --- */
