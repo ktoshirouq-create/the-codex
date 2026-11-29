@@ -938,6 +938,32 @@ document.addEventListener('DOMContentLoaded', () => {
             SEED_PREPS.forEach(p => { prepsData[p.id] = JSON.parse(JSON.stringify(p)); });
             savePreps();
         }
+        if (deriveBaseBrix()) savePreps();
+    }
+
+    // Preps saved before the strength field existed know their own answer: a
+    // two-part syrup stores how much base and how much water the house recipe
+    // uses, and its target Bx. Those three fix the base ingredient's own
+    // strength exactly — demerara works out to 100, no guessing — so anything
+    // made before the field arrived gets its setter back instead of staying a
+    // flat parts list. Already-filled preps are left alone.
+    function deriveBaseBrix() {
+        let changed = false;
+        Object.values(prepsData).forEach(p => {
+            if (p.baseBrix || !(p.brix > 0)) return;
+            const parts = p.parts || [];
+            if (parts.length !== 2) return;
+            const bi = p.baseIdx || 0;
+            const base = parts[bi], water = parts[bi === 0 ? 1 : 0];
+            if (!base || !water || !(base.amt > 0) || !(water.amt > 0)) return;
+            if (!/water/i.test(String(water.ing || ''))) return;
+            if (base.unit !== water.unit) return;
+            const bb = p.brix * (base.amt + water.amt) / base.amt;
+            if (!(bb > p.brix) || bb > 100.5) return;
+            p.baseBrix = Math.min(100, r1(bb));
+            changed = true;
+        });
+        return changed;
     }
     function savePreps() {
         try { localStorage.setItem(PREPS_KEY, JSON.stringify(prepsData)); } catch {}
@@ -1028,7 +1054,11 @@ document.addEventListener('DOMContentLoaded', () => {
             head.innerHTML = `<span class="prep-name">${p.name}</span><span class="prep-sub">${badge}</span>`;
             head.addEventListener('click', () => {
                 triggerHaptic('light');
-                if (openPreps.has(p.id)) openPreps.delete(p.id); else openPreps.add(p.id);
+                // Accordion: one prep open at a time, so the card you are reading
+                // is the only thing on screen.
+                const wasOpen = openPreps.has(p.id);
+                openPreps.clear();
+                if (!wasOpen) openPreps.add(p.id);
                 renderPreps();
             });
             wrap.appendChild(head);
