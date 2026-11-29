@@ -1,5 +1,11 @@
 document.addEventListener('DOMContentLoaded', () => {
-    
+
+    // Declared up here on purpose. Seeding on a fresh device runs long before the
+    // sync module below, and savePreps() -> scheduleSettingsPush() touches this on
+    // the way through; left where it was used, the whole handler died in the TDZ
+    // and the app came up blank for anyone opening it for the first time.
+    let settingsPushTimer = null;
+
     // --- BATCHING ENGINE RULES (THE BOUNCER) ---
     const BATCH_CONFIG = {
 
@@ -198,18 +204,29 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // One section, from its own header.
-    function openClearSection(group) {
-        const inGroup = (opsData.prep || []).filter(t => prepGroupOf(t) === group);
-        const done = inGroup.filter(t => t.completed || (t.made || 0) >= (t.qty || 1));
+    // Clearing hangs off the one number everybody already reads. The line that
+    // tells you where the shift stands is the line you tap to end it — no small
+    // buttons tucked into headers, nothing to hunt for.
+    function openClearBoard() {
+        const all = opsData.prep || [];
+        if (!all.length) { showToast('Nothing to clear'); return; }
+        const done = all.filter(isPrepTaskDone);
         const opts = [];
         if (done.length) opts.push({ label: `Clear what's done \u00b7 ${done.length}`, value: 'done' });
-        opts.push({ label: `Clear the whole section \u00b7 ${inGroup.length}`, value: 'all' });
-        openSelectModal(group, opts, (val) => {
+        const groups = [];
+        all.forEach(t => { const g = prepGroupOf(t); if (!groups.includes(g)) groups.push(g); });
+        groups.forEach(g => opts.push({
+            label: `Clear ${g} \u00b7 ${all.filter(t => prepGroupOf(t) === g).length}`, value: 'g:' + g }));
+        if (groups.length > 1) opts.push({ label: `Clear everything \u00b7 ${all.length}`, value: 'all' });
+        openSelectModal('CLEAR THE PREP BOARD', opts, (val) => {
             if (val === 'done') {
                 const ids = new Set(done.map(t => t.taskId));
                 clearPrep(t => ids.has(t.taskId));
-            } else {
-                clearPrep(t => prepGroupOf(t) === group);
+            } else if (val === 'all') {
+                clearPrep(() => true);
+            } else if (val.startsWith('g:')) {
+                const g = val.slice(2);
+                clearPrep(t => prepGroupOf(t) === g);
             }
         });
     }
@@ -681,7 +698,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const specs = Object.keys(recipeVault);
         if (specs.length === 0) {
             list.innerHTML = vaultLive
-                ? '<div class="empty-state"><p>No specs yet.</p><span>Tap ＋ NEW SPEC above to add your first cocktail.</span></div>'
+                ? '<div class="empty-state"><p>No specs yet.</p><span>Tap ＋ beside the filters to add your first cocktail.</span></div>'
                 : '<div class="empty-state"><p>Can\'t reach the Codex.</p><span>No cached copy on this device yet — pull down to refresh.</span></div>';
             return;
         }
@@ -977,8 +994,8 @@ document.addEventListener('DOMContentLoaded', () => {
         let total = 0;
         if (p.baseBrix && effBrix(p)) {
             const water = baseAmt * ((p.baseBrix / effBrix(p)) - 1);
-            rows.push({ ing: bp.ing, txt: fmtG(baseAmt, bp.unit), base: true });
-            rows.push({ ing: 'Water to add', txt: fmtG(water, 'g') });
+            rows.push({ ing: bp.ing, txt: fmtG(baseAmt, bp.unit), base: true, key: 'base', raw: baseAmt, unit: bp.unit || 'g' });
+            rows.push({ ing: 'Water to add', txt: fmtG(water, 'g'), key: 'water', raw: water, unit: 'g' });
             total = baseAmt + water;
         } else {
             const factor = bp.amt > 0 ? (baseAmt / bp.amt) : 1;
@@ -986,7 +1003,8 @@ document.addEventListener('DOMContentLoaded', () => {
             (p.parts || []).forEach((part, i) => {
                 const isBase = i === (p.baseIdx || 0);
                 const amt = (part.locked || isBase) ? (isBase ? baseAmt : part.amt) : part.amt * factor;
-                rows.push({ ing: part.ing, txt: fmtG(amt, part.unit), base: isBase, locked: !!part.locked });
+                rows.push({ ing: part.ing, txt: fmtG(amt, part.unit), base: isBase, locked: !!part.locked,
+                            key: part.locked ? null : (isBase ? 'base' : 'p' + i), raw: amt, unit: part.unit || 'g' });
                 if (part.unit === 'g' || part.unit === 'ml') { units.add(part.unit); total += amt; }
             });
             // A tincture is 500ml of vodka plus whole peppers — adding those
@@ -1091,16 +1109,61 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Type the number you actually want; the rest re-solves around it. Each number
+    // holds something different steady — change the base and the strength holds,
+    // change the water and the strength moves, ask for a yield and the base moves
+    // to meet it. Returns what to change, or null if the number makes no sense.
+    function solvePrep(p, key, v, baseAmt) {
+        if (!(v > 0)) return null;
+        const bp = basePart(p), bb = p.baseBrix, bx = effBrix(p);
+        if (bb && bx) {
+            if (key === 'base')  return { baseAmt: v };
+            if (key === 'water') return { brix: bb * baseAmt / (baseAmt + v) };
+            if (key === 'total') return v > baseAmt * 0 ? { baseAmt: v * bx / bb } : null;
+            if (key === 'bx')    return v < bb ? { brix: v } : null;
+            return null;
+        }
+        if (key === 'base') return { baseAmt: v };
+        if (/^p\d+$/.test(key)) {
+            const part = (p.parts || [])[+key.slice(1)];
+            if (!part || !(part.amt > 0) || !(bp.amt > 0)) return null;
+            return { baseAmt: bp.amt * (v / part.amt) };
+        }
+        if (key === 'total') {
+            // total = baseAmt * (1 + unlocked/bp.amt) + locked — linear, so solvable.
+            let U = 0, L = 0;
+            (p.parts || []).forEach((part, i) => {
+                if (i === (p.baseIdx || 0)) return;
+                if (part.unit !== 'g' && part.unit !== 'ml') return;
+                if (part.locked) L += part.amt; else U += part.amt;
+            });
+            const b = (v - L) / (1 + (bp.amt > 0 ? U / bp.amt : 0));
+            return b > 0 ? { baseAmt: b } : null;
+        }
+        return null;
+    }
+
     function buildPrepBody(p) {
         const body = document.createElement('div');
         body.className = 'pz-body';
         let baseAmt = baseAmountFor(p);
         const bp = basePart(p);
         const def = p.baseDefault || bp.amt || 1000;
+        let numEdit = null;              // which number is open for typing
 
         const draw = () => {
             const { rows, total } = computePrep(p, baseAmt);
             const chips = [def / 2, def, def * 2];
+            const tu = bp.unit === 'ml' ? 'ml' : 'g';
+            // Any number that can be solved for is a button, marked with a dotted
+            // underline. Tapping one opens a single editor under that row.
+            const numCell = (key, label) => key
+                ? `<button class="pz-num" data-k="${key}">${label}</button>` : label;
+            const editRow = (key, label, val, unit) => (numEdit === key)
+                ? `<div class="pz-numedit"><span class="pz-numlbl">${label}</span>`
+                + `<input type="number" inputmode="decimal" class="pz-numin" value="${val}">`
+                + `<span class="pz-numunit">${unit}</span>`
+                + `<button class="pz-numset">SET</button></div>` : '';
             body.innerHTML = `
                 <div class="pz-chips">
                     ${chips.map(c => `<button class="pz-chip${Math.abs(c - baseAmt) < 0.01 ? ' on' : ''}" data-amt="${c}">${fmtAmt(c, bp.unit)}</button>`).join('')}
@@ -1112,8 +1175,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 </div>
                 ${specPillHtml(p)}
                 <div class="pz-baseline">YOU HAVE ${fmtAmt(baseAmt, bp.unit)} ${String(bp.ing || '').toUpperCase()}</div>
-                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${r.txt}</b></div>`).join('')}
-                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${fmtG(total, basePart(p).unit === 'ml' ? 'ml' : 'g')}${effBrix(p) ? ' · ' + r1(effBrix(p)) + ' Bx' : ''}</b></div>` : ''}
+                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${numCell(r.key, r.txt)}</b></div>`
+                    + editRow(r.key, r.ing, r1(r.raw), r.unit)).join('')}
+                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}${effBrix(p) ? '<span class="pz-dot"> · </span>' + numCell('bx', r1(effBrix(p)) + ' Bx') : ''}</b></div>`
+                    + editRow('total', 'Makes', Math.round(total), tu)
+                    + (effBrix(p) ? editRow('bx', 'Strength', r1(effBrix(p)), 'Bx') : '') : ''}
                 ${p.method ? `<div class="prep-method">${p.method}</div>` : ''}
                 ${p.brix ? `<button class="pz-fixbtn">MEASURE &amp; FIX</button><div class="pz-fix hidden">
                     <div class="pz-fixrow"><span>Batch weight</span><input type="number" inputmode="decimal" class="pz-fixwt" placeholder="g" value="${total != null ? Math.round(total) : ''}"></div>
@@ -1122,8 +1188,34 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="pz-acts"><button class="pz-act pz-edit">EDIT</button><button class="pz-act pz-del">DELETE</button></div>`;
 
             bindSpecPill(body, p, draw);
+            body.querySelectorAll('.pz-num').forEach(b => b.addEventListener('click', () => {
+                triggerHaptic('light');
+                const k = b.getAttribute('data-k');
+                numEdit = (numEdit === k) ? null : k;
+                draw();
+            }));
+            const commitNum = () => {
+                const inp = body.querySelector('.pz-numin');
+                if (!inp) return;
+                const out = solvePrep(p, numEdit, parseFloat(inp.value), baseAmt);
+                if (!out) { inp.classList.add('bad'); return; }
+                triggerHaptic('light');
+                if (out.baseAmt != null) { baseAmt = out.baseAmt; rememberBase(p.id, baseAmt); }
+                if (out.brix != null) prepOverride.set(p.id, out.brix);
+                numEdit = null;
+                draw();
+            };
+            body.querySelector('.pz-numset')?.addEventListener('click', commitNum);
+            const numIn = body.querySelector('.pz-numin');
+            if (numIn) {
+                numIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitNum(); } });
+                numIn.addEventListener('input', () => numIn.classList.remove('bad'));
+                numIn.focus();
+                try { numIn.select(); } catch {}
+            }
             body.querySelectorAll('.pz-chip[data-amt]').forEach(c => c.addEventListener('click', () => {
                 triggerHaptic('light');
+                numEdit = null;
                 baseAmt = parseFloat(c.getAttribute('data-amt'));
                 rememberBase(p.id, baseAmt);
                 draw();
@@ -1138,6 +1230,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const n = parseFloat(body.querySelector('.pz-otherin').value);
                 if (!(n > 0)) return;
                 triggerHaptic('light');
+                numEdit = null;
                 baseAmt = n; rememberBase(p.id, n); draw();
             };
             body.querySelector('.pz-otherset')?.addEventListener('click', setOther);
@@ -2858,11 +2951,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (legacyLockBtn) legacyLockBtn.remove();
 
     function expandSpecBuilder() {
+        const panel = document.getElementById('admin-parser-ui');
+        panel?.classList.add('open');
         document.getElementById('new-spec-btn')?.classList.add('hidden');
         document.getElementById('builder-content')?.classList.remove('hidden');
         document.getElementById('builder-save-bar')?.classList.remove('hidden');
+        // The way in now sits below the builder, so bring the builder to the eye.
+        try { panel?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {}
     }
     function collapseSpecBuilder() {
+        document.getElementById('admin-parser-ui')?.classList.remove('open');
         document.getElementById('new-spec-btn')?.classList.remove('hidden');
         document.getElementById('builder-content')?.classList.add('hidden');
         document.getElementById('builder-save-bar')?.classList.add('hidden');
@@ -3591,7 +3689,6 @@ document.addEventListener('DOMContentLoaded', () => {
         ['hidden',      'codex_hidden_v1']
     ];
     const SETTINGS_PUSHED_KEY = 'codex_settings_pushed_v1';   // "scope:entry" -> {sig, ts}
-    let settingsPushTimer = null;
 
     const readScope = (lsKey) => {
         try { return JSON.parse(localStorage.getItem(lsKey) || '{}') || {}; } catch { return {}; }
@@ -3704,6 +3801,39 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!t.lastCompleted) return !t.completed;
         return Math.floor((Date.now() - t.lastCompleted) / PROGRESS_DAY_MS) >= (t.intervalDays || 30);
     };
+    // --- UPKEEP PRESSURE ---
+    // Lateness only means something next to the job's own cycle: two days on a
+    // weekly task is the same pressure as a month on a yearly one. So the pill
+    // climbs in three steps and the tab tells you before you open it.
+    function upkeepPressure() {
+        let due = 0, worst = 0;
+        (opsData.periodic || []).forEach(t => {
+            if (!isUpkeepDue(t)) return;
+            due++;
+            const iv = t.intervalDays || 30;
+            const over = t.lastCompleted
+                ? Math.floor((Date.now() - t.lastCompleted) / PROGRESS_DAY_MS) - iv : 0;
+            worst = Math.max(worst, over / iv);
+        });
+        return { due, level: !due ? 0 : worst >= 1 ? 3 : worst >= 0.25 ? 2 : 1 };
+    }
+
+    function refreshUpkeepPill() {
+        const pill = document.querySelector('.ops-pill[data-val="periodic"]');
+        if (!pill) return;
+        const { due, level } = upkeepPressure();
+        pill.classList.remove('due-1', 'due-2', 'due-3');
+        if (level) pill.classList.add('due-' + level);
+        let badge = pill.querySelector('.ops-pill-badge');
+        if (!due) { if (badge) badge.remove(); return; }
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'ops-pill-badge';
+            pill.appendChild(badge);
+        }
+        badge.textContent = due;
+    }
+
     const wasDoneToday = (t) => {
         if (!t.lastCompleted) return false;
         const a = new Date(t.lastCompleted), b = new Date();
@@ -4120,7 +4250,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const allClear = totalDaily === 0;
         const allDone  = totalDaily > 0 && completedDaily >= totalDaily;
         
+        refreshUpkeepPill();
         const countEl = document.getElementById('ops-progress-count');
+        // The dotted underline is the invitation to clear — it only shows up when
+        // there is actually something on the board to clear.
+        countEl?.classList.toggle('can-clear', (opsData.prep || []).length > 0);
         const fillEl = document.getElementById('ops-progress-fill');
         if (countEl) countEl.innerText = allClear ? 'NOTHING TO DO'
                                       : allDone  ? 'ALL DONE'
@@ -4431,13 +4565,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const header = document.createElement('div');
             header.className = 'ops-prep-section grp-' + label.toLowerCase().replace(/[^a-z]+/g, '-');
             const hidden = (members || []).filter(t => prepGroupHidden(t, members)).length;
-            header.innerHTML = `<button class="grp-name">${label}</button><span class="grp-count">${(members || []).length}</span>`;
-            // Clear where the thing is, rather than hunting a global button.
-            header.querySelector('.grp-name').addEventListener('click', (e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                openClearSection(label);
-            });
+            header.innerHTML = `<span class="grp-name">${label}</span><span class="grp-count">${(members || []).length}</span>`;
             if (hidden > 0 || openPrepGroups.has(label)) {
                 const more = document.createElement('button');
                 more.className = 'grp-more';
@@ -5285,6 +5413,10 @@ document.addEventListener('DOMContentLoaded', () => {
             triggerHaptic('light');
             setOpsCategory(pill.getAttribute('data-val'));
         });
+    });
+    document.getElementById('ops-progress-count')?.addEventListener('click', () => {
+        triggerHaptic('light');
+        openClearBoard();
     });
 
     // --- PREP ADD SHEET (type-first, suggestions from Codex sub-batches + past entries, qty parsing) ---

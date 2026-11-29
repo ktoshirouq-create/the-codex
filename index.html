@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="icon-512.png">
     <link rel="apple-touch-icon" href="icon-512.png">
     
-    <link rel="stylesheet" href="styles.css?v=112">
+    <link rel="stylesheet" href="styles.css?v=113">
 </head>
 <body>
     <div id="loader" class="loader-overlay"><span class="loader-text">SYNCING CODEX...</span></div>
@@ -41,7 +41,6 @@
         
         <section id="codex-module" class="module">
             <div id="admin-parser-ui" class="card glass-panel edit-panel">
-                <button id="new-spec-btn" class="btn-primary new-spec-btn-collapsed">＋ NEW SPEC</button>
                 <div id="builder-content" class="hidden">
                     <div class="builder-header-row">
                         <h2 class="card-title text-gold" style="margin: 0;">SPEC BUILDER</h2>
@@ -76,6 +75,7 @@
                     <button class="vault-filter active" data-filter="all">ALL</button>
                     <button class="vault-filter" data-filter="mocktails">MOCKTAILS</button>
                     <button class="vault-filter" data-filter="u21">18+</button>
+                    <button id="new-spec-btn" class="vault-new" aria-label="New spec">＋</button>
                 </div>
                 <div id="managed-vault-list"></div>
             </div>
@@ -103,7 +103,7 @@
             <div class="ops-dashboard-header" style="background: rgba(20,20,20,0.8); border: 1px solid rgba(212,175,55,0.2); border-radius: 12px; padding: 16px; margin-bottom: 20px;">
                 <div style="display: flex; justify-content: space-between; font-size: 0.9rem; font-weight: 600; letter-spacing: 1px; color: #f1f1f1; margin-bottom: 8px;">
                     <span>SHIFT PROGRESS</span>
-                    <span id="ops-progress-count">0/0 (0%)</span>
+                    <button id="ops-progress-count" class="ops-progress-tap">0/0 (0%)</button>
                 </div>
                 <div id="ops-sync-badge" class="ops-sync-badge"></div>
                 <div style="height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden;">
@@ -208,6 +208,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=112"></script>
+    <script src="app.js?v=113"></script>
 </body>
 </html>
