@@ -46,7 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // in dashes, never part of the drink's volume. They only differ in what they
     // are, so the behaviour lives in one predicate and the categories stay free
     // to carry their own label and colour.
-    const DASH_CATS = ['static-ruby', 'bitters-rust', 'egg-silk'];
+    const DASH_CATS = ['static-ruby', 'bitters-rust', 'egg-silk', 'tincture-herb'];
     const isDashCat = (c) => DASH_CATS.includes(c);
 
     function categorizeIngredient(name) {
@@ -63,7 +63,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // bottle is never a mixer.
         if (/bitters|angostura|ango\b|peychaud/.test(low)) return 'bitters-rust';
         if (/egg\s*white|^egg$|aquafaba|foamer|vegan foam/.test(low)) return 'egg-silk';
-        if (/tincture|saline|absinthe rinse/.test(low)) return 'static-ruby';
+        if (/tincture/.test(low)) return 'tincture-herb';
+        if (/saline|absinthe rinse/.test(low)) return 'static-ruby';
         if (/soda|sparkling|tonic|sprite|\bcola\b|\bcoke\b|ginger beer|ginger ale|fever.?tree|mystic|lemonade|seltzer|club soda|mixer/.test(low)) return 'mixer-fizz';
         if (SYRUP_KEYS.some(k => low.includes(k))) return 'magenta-glow';
         if (LIQUEUR_KEYS.some(k => low.includes(k))) return 'neon-cyan';
@@ -722,7 +723,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'egg-silk': 9, 'static-ruby': 10 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         // --- FILTER + SEARCH ---
         const q = (vaultQuery || '').toLowerCase().trim();
         const specHasMocktail = (name) => specs.some(s => s.startsWith(name + ' — ') && isMocktailSection(s.slice(name.length + 3)));
@@ -1464,8 +1465,16 @@ document.addEventListener('DOMContentLoaded', () => {
         })), (val) => { if (val !== current) apply(val); });
     }
 
+    // These categories are a short, known list — the bottles on the back bar.
+    // Offer them the moment the field is tapped, so they are never typed out.
+    const CAT_PRESETS = {
+        'bitters-rust':  ['Angostura Bitters', 'Chocolate Bitters', 'Orange Bitters', "Peychaud's Bitters"],
+        'tincture-herb': ['Spicy Tincture', 'Vanilla Tincture'],
+        'egg-silk':      ['Egg White', 'Aquafaba']
+    };
+
     const CAT_CARET = ' <span class="cat-caret">\u25BE</span>';
-    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
+    const catLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     // 'clarify' takes a real ml amount (milk for a milk-clarified batch) and
     // scales with the batch, but is EXCLUDED from the yield total — it comes
     // back out as curds, so counting it would corrupt every per-bottle figure.
@@ -1598,7 +1607,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     ing2.name = picked;
                     if (cat) ing2.cat = cat;
                     renderBuilder();
-                });
+                }, () => builderState.sections[secIdx].ingredients[ingIdx].cat);
                 row.querySelector('.builder-row-name').addEventListener('input', e => {
                     const val = e.target.value;
                     builderState.sections[secIdx].ingredients[ingIdx].name = val;
@@ -1627,7 +1636,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
                 row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
-                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
+                const cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
                 const current = builderState.sections[secIdx].ingredients[ingIdx].cat;
                 if (ev.target.closest('.cat-caret')) { pickCategory(cats, current, applyCat); return; }
                 applyCat(cats[(cats.indexOf(current) + 1) % cats.length]);
@@ -2414,7 +2423,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 batchBuilderState.ingredients[idx].name = picked;
                 if (cat) batchBuilderState.ingredients[idx].cat = cat;
                 renderBatchIngredients();
-            });
+            }, () => batchBuilderState.ingredients[idx].cat);
             row.querySelector('.builder-row-name').addEventListener('input', e => {
                 const val = e.target.value;
                 batchBuilderState.ingredients[idx].name = val;
@@ -2444,7 +2453,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.querySelector('.builder-row-cat').addEventListener('click', (ev) => {
                 triggerHaptic('light');
                 
-                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
+                let cats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
                 if (BATCH_CONFIG[batchBuilderState.type]) {
                     cats = BATCH_CONFIG[batchBuilderState.type].allowedCategories;
                 } else if (batchBuilderState.type === 'Mocktail') {
@@ -2571,7 +2580,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const SHELF_KEY = 'codex_shelf_v1';
     let shelfData = {};
     let shelfAddState = null;
-    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
+    const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'mixer-fizz': 0, 'static-ruby': 45 };
 
     function loadShelf() {
@@ -2590,7 +2599,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Custom suggestion pills under an ingredient field — matches ANYWHERE in the
     // name (not just prefix), recency-first, and stays quiet until you type.
     // Picking one also applies that ingredient's stored category.
-    function attachIngredientSuggestions(input, onPick) {
+    function attachIngredientSuggestions(input, onPick, getCat) {
         if (!input) return;
         const rowEl = document.createElement('div');
         rowEl.className = 'ing-sugg-row hidden';
@@ -2600,22 +2609,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const render = () => {
             const q = (input.value || '').toLowerCase().trim();
-            if (!q) { hide(); return; }
             const names = Object.keys(shelfData || {});
-            const hits = names
-                .filter(n => n.toLowerCase().includes(q) && n.toLowerCase() !== q)
-                .sort((a, b) => {
-                    const ap = a.toLowerCase().startsWith(q) ? 0 : 1;
-                    const bp = b.toLowerCase().startsWith(q) ? 0 : 1;
-                    return ap - bp || a.localeCompare(b);
-                })
-                .slice(0, 6);
+            const cat = getCat ? getCat() : null;
+            let hits;
+            if (!q) {
+                // Nothing typed: on a short-list category, show the list itself.
+                const preset = CAT_PRESETS[cat];
+                if (!preset) { hide(); return; }
+                const mine = names.filter(n => shelfData[n].category === cat);
+                hits = [...new Set([...preset, ...mine])].slice(0, 6);
+            } else {
+                hits = names
+                    .filter(n => n.toLowerCase().includes(q) && n.toLowerCase() !== q)
+                    .sort((a, b) => {
+                        const ap = a.toLowerCase().startsWith(q) ? 0 : 1;
+                        const bp = b.toLowerCase().startsWith(q) ? 0 : 1;
+                        return ap - bp || a.localeCompare(b);
+                    });
+                const preset = (CAT_PRESETS[cat] || []).filter(n => n.toLowerCase().includes(q) && n.toLowerCase() !== q);
+                hits = [...new Set([...preset, ...hits])].slice(0, 6);
+            }
             if (!hits.length) { hide(); return; }
             rowEl.innerHTML = '';
             hits.forEach(n => {
+                const known = shelfData[n] && shelfData[n].category;
                 const pill = document.createElement('button');
                 pill.type = 'button';
-                pill.className = `ing-sugg ${shelfData[n].category || ''}`;
+                pill.className = `ing-sugg ${known || categorizeIngredient(n)}`;
                 pill.innerText = n;
                 pill.addEventListener('click', (e) => {
                     e.preventDefault();
@@ -2623,7 +2643,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     triggerHaptic('light');
                     input.value = n;
                     hide();
-                    onPick(n, shelfData[n].category);
+                    onPick(n, known || categorizeIngredient(n));
                 });
                 rowEl.appendChild(pill);
             });
@@ -2631,6 +2651,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         input.addEventListener('input', render);
+        input.addEventListener('focus', render);
         input.addEventListener('blur', () => setTimeout(hide, 180));   // let the tap land first
     }
 
@@ -2685,7 +2706,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (changed) saveShelf();
     };
 
-    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'egg-silk', 'static-ruby'];
+    const shelfCats = ['amber-glow', 'neon-cyan', 'juice-glow', 'mixer-fizz', 'puree-mango', 'magenta-glow', 'coffee-dark', 'bitters-rust', 'tincture-herb', 'egg-silk', 'static-ruby'];
 
     function toggleShelfAddForm() {
         const form = document.getElementById('shelf-add-form');
@@ -2739,7 +2760,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = document.getElementById('shelf-list');
         if (!list) return;
         list.innerHTML = '';
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'egg-silk': 9, 'static-ruby': 10 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'mixer-fizz': 4, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         const entries = Object.entries(shelfData).sort((a, b) => {
             const oa = catOrder[a[1].category] || 20, ob = catOrder[b[1].category] || 20;
             return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);
