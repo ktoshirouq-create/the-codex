@@ -1139,18 +1139,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="number" inputmode="decimal" class="pz-otherin" placeholder="${bp.unit || 'g'}" value="${chips.some(c => Math.abs(c - baseAmt) < 0.01) ? '' : Math.round(baseAmt)}">
                     <button class="pz-otherset">SET</button>
                 </div>
+                ${ratioN != null ? `<div class="pz-setter">`
+                    + `<div class="pz-set"><span class="pz-setlbl">BRIX</span>${numCell('bx', r1(bxNow) + ' Bx')}</div>`
+                    + `<div class="pz-setsep"></div>`
+                    + `<div class="pz-set"><span class="pz-setlbl">RATIO</span>${numCell('ratio', ratioN + ' : 1')}</div>`
+                    + `</div>`
+                    + editRow('bx', 'Brix', r1(bxNow), 'Bx')
+                    + editRow('ratio', 'Ratio', ratioN, ': 1') : ''}
                 <div class="pz-baseline">YOU HAVE ${fmtAmt(baseAmt, bp.unit)} ${String(bp.ing || '').toUpperCase()}</div>
-                ${rows.map(r => {
-                    const onWater = r.key === 'water' && ratioN != null;
-                    return `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}`
-                        + (onWater ? `<span class="pz-at"> · </span>${numCell('ratio', ratioN + ' : 1')}` : '')
-                        + `</span><b>${numCell(r.key, r.txt)}</b></div>`
-                        + editRow(r.key, r.ing, r1(r.raw), r.unit)
-                        + (onWater ? editRow('ratio', 'Ratio', ratioN, ': 1') : '');
-                }).join('')}
-                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}${bxNow ? '<span class="pz-dot"> · </span>' + numCell('bx', r1(bxNow) + ' Bx') : ''}</b></div>`
-                    + editRow('total', 'Makes', Math.round(total), tu)
-                    + (bxNow ? editRow('bx', 'Strength', r1(bxNow), 'Bx') : '') : ''}
+                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${numCell(r.key, r.txt)}</b></div>`
+                    + editRow(r.key, r.ing, r1(r.raw), r.unit)).join('')}
+                ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}</b></div>`
+                    + editRow('total', 'Makes', Math.round(total), tu) : ''}
                 ${saveSpecHtml(p)}
                 ${p.method ? `<div class="prep-method">${p.method}</div>` : ''}
                 ${p.brix ? `<button class="pz-fixbtn">MEASURE &amp; FIX</button><div class="pz-fix hidden">

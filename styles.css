@@ -915,10 +915,15 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .pz-savespec { width: 100%; padding: 9px; margin: 10px 0 2px; background: none; border: 1px dashed rgba(200,169,126,0.40); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
 .pz-baseline { font-size: 0.53rem; font-weight: 900; letter-spacing: 2px; color: var(--text-muted); margin: 10px 0 2px; }
 #preps-list .ir.pz-is-base span, #preps-list .ir.pz-is-base b { color: #6a6a6a; }
-.pz-num { background: none; border: none; padding: 0 1px 1px; font: inherit; color: inherit; cursor: pointer; border-bottom: 1px dashed rgba(200,169,126,0.45); }
+.pz-num { background: none; border: none; padding: 0 1px 1px; font: inherit; color: inherit; cursor: pointer; border-bottom: 1px dashed rgba(200,169,126,0.28); }
 .pz-num:active { color: var(--nodee-gold); }
-.pz-at { color: rgba(255,255,255,0.18); }
-.pz-num[data-k="ratio"] { color: var(--nodee-gold); font-weight: 700; }
+/* The spec is the thing you decide, so it sits above the weights and carries
+   them. Brix and ratio are two readings of one number — set either. */
+.pz-setter { display: flex; align-items: stretch; margin: 2px 0 10px; background: rgba(200,169,126,0.06); border: 1px solid rgba(200,169,126,0.30); border-radius: 10px; overflow: hidden; }
+.pz-set { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 11px 4px 10px; }
+.pz-setlbl { font-size: 0.48rem; font-weight: 900; letter-spacing: 1.6px; color: var(--text-muted); }
+.pz-setsep { width: 1px; background: rgba(200,169,126,0.22); }
+.pz-setter .pz-num { font-family: 'JetBrains Mono', monospace; font-size: 1.02rem; font-weight: 800; color: var(--nodee-gold); border-bottom: 1px dashed rgba(200,169,126,0.55); padding-bottom: 2px; }
 #preps-list .ir.tot .pz-num { color: var(--nodee-gold); }
 .pz-numedit { display: flex; align-items: center; gap: 7px; margin: 2px 0 8px; padding: 8px 10px; background: rgba(200,169,126,0.06); border: 1px solid rgba(200,169,126,0.28); border-radius: 9px; }
 .pz-numlbl { flex-shrink: 0; font-size: 0.52rem; font-weight: 900; letter-spacing: 1.4px; color: var(--nodee-gold); text-transform: uppercase; }
