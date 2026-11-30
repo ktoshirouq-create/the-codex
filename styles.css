@@ -1086,3 +1086,15 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .shelf-abv-input.auto { border-color: rgba(224,163,62,0.55); color: #E0A33E; }
 .shelf-unchecked { width: 100%; margin: 10px 0 6px; padding: 10px; background: rgba(224,163,62,0.08); border: 1px solid rgba(224,163,62,0.35); border-radius: 9px; color: #e3c08a; font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
 .shelf-unchecked.on { background: rgba(200,169,126,0.1); border-color: rgba(200,169,126,0.45); color: var(--nodee-gold); }
+.shelf-paste { width: 100%; margin: 4px 0 10px; padding: 9px; background: none; border: 1px dashed rgba(255,255,255,0.12); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.52rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.shelf-paste:active { border-color: rgba(200,169,126,0.6); color: var(--nodee-gold); }
+.paste-abv-help { margin: 0 0 10px; color: var(--text-muted); font-size: 0.7rem; line-height: 1.45; }
+.paste-abv-help em { color: var(--nodee-gold); font-style: normal; font-family: 'JetBrains Mono', monospace; }
+.paste-abv-in { width: 100%; padding: 10px; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--text-main); font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; line-height: 1.5; resize: vertical; }
+.paste-abv-out { margin-top: 10px; font-size: 0.68rem; line-height: 1.5; }
+.paste-abv-out b { display: block; color: var(--nodee-gold); font-size: 0.6rem; letter-spacing: 1px; }
+.paste-abv-out span { display: block; color: var(--text-muted); }
+.paste-abv-out i { display: block; margin-top: 6px; color: #d99aa6; font-style: normal; }
+.paste-abv-foot { display: flex; gap: 8px; margin-top: 14px; }
+.paste-abv-cancel { flex: 0 0 auto; padding: 11px 16px; background: none; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.paste-abv-apply { flex: 1; padding: 11px; background: rgba(200,169,126,0.18); border: 1px solid rgba(200,169,126,0.55); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }

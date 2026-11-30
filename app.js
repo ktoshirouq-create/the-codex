@@ -3364,6 +3364,54 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Twenty strengths typed one at a time on a phone is how a shelf stays wrong.
+    // Paste a list instead: one "name 40" per line, in any order, and anything
+    // that matches a bottle you already have gets set and marked as checked.
+    function openPasteStrengths() {
+        const sheet = document.getElementById('paste-abv-sheet');
+        if (!sheet) return;
+        sheet.querySelector('.paste-abv-in').value = '';
+        sheet.querySelector('.paste-abv-out').innerText = '';
+        sheet.classList.remove('hidden');
+        setTimeout(() => sheet.querySelector('.paste-abv-in').focus(), 80);
+    }
+
+    function applyPastedStrengths(text) {
+        const names = Object.keys(shelfData || {});
+        const hit = [], miss = [];
+        String(text || '').split('\n').forEach(line => {
+            const m = line.match(/^\s*(.+?)[\s,;:\t]+(\d{1,2}(?:[.,]\d)?)\s*%?\s*$/);
+            if (!m) { if (line.trim()) miss.push(line.trim()); return; }
+            const want = m[1].replace(/[%,]/g, '').trim().toLowerCase();
+            const pct = parseFloat(m[2].replace(',', '.'));
+            if (!(pct >= 0) || pct > 100) { miss.push(line.trim()); return; }
+            const found = names.find(n => n.toLowerCase() === want)
+                       || names.find(n => n.toLowerCase().replace(/\s+/g, '') === want.replace(/\s+/g, ''));
+            if (!found) { miss.push(m[1].trim()); return; }
+            shelfData[found].abv = pct;
+            shelfData[found].abvAuto = false;
+            hit.push(`${found} ${pct}%`);
+        });
+        if (hit.length) saveShelf();
+        return { hit, miss };
+    }
+
+    (function wirePasteStrengths() {
+        const sheet = document.getElementById('paste-abv-sheet');
+        if (!sheet) return;
+        const close = () => sheet.classList.add('hidden');
+        sheet.querySelector('.paste-abv-cancel').addEventListener('click', () => { triggerHaptic('light'); close(); });
+        sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); });
+        sheet.querySelector('.paste-abv-apply').addEventListener('click', () => {
+            const { hit, miss } = applyPastedStrengths(sheet.querySelector('.paste-abv-in').value);
+            triggerHaptic(hit.length ? 'heavy' : 'light');
+            const out = sheet.querySelector('.paste-abv-out');
+            out.innerHTML = (hit.length ? `<b>Set ${hit.length}</b><span>${hit.join(' \u00b7 ')}</span>` : '<b>Nothing matched</b>')
+                + (miss.length ? `<i>No bottle called: ${miss.join(', ')}</i>` : '');
+            if (hit.length) { renderShelf(); }
+        });
+    })();
+
     let shelfOnlyUnchecked = false;
     window.renderShelf = function() {
         const list = document.getElementById('shelf-list');
@@ -3394,6 +3442,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             list.appendChild(bar);
         } else if (shelfOnlyUnchecked) shelfOnlyUnchecked = false;
+
+        const paste = document.createElement('button');
+        paste.className = 'shelf-paste';
+        paste.innerText = 'PASTE A LIST OF STRENGTHS';
+        paste.addEventListener('click', () => { triggerHaptic('light'); openPasteStrengths(); });
+        list.appendChild(paste);
 
         (shelfOnlyUnchecked ? unchecked : entries).forEach(([name, data]) => {
             const row = document.createElement('div');
