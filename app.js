@@ -10,6 +10,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // with the other early state: the shelf renders long before the section
     // this used to sit in, and a const read before its line kills the handler.
     const BOTTLED_CATS = ['amber-glow', 'neon-cyan'];
+    const FIZZ_BOTTLE_ML = 200;      // house standard bottle for soda and mixers
+    let shelfData = {};              // read by getIngBottleSize during the first render
 
     // --- BATCHING ENGINE RULES (THE BOUNCER) ---
     const BATCH_CONFIG = {
@@ -250,7 +252,9 @@ document.addEventListener('DOMContentLoaded', () => {
         all.forEach(t => { const g = prepGroupOf(t); if (!groups.includes(g)) groups.push(g); });
         groups.forEach(g => opts.push({
             label: `Clear ${g} \u00b7 ${all.filter(t => prepGroupOf(t) === g).length}`, value: 'g:' + g }));
-        if (groups.length > 1) opts.push({ label: `Clear everything \u00b7 ${all.length}`, value: 'all' });
+        // Clearing the lot is not a thing to pick off a list of similar-looking
+        // lines — it lives at the foot of the board, behind two taps.
+        if (!opts.length) { showToast('Nothing to clear'); return; }
         openSelectModal('CLEAR THE PREP BOARD', opts, (val) => {
             if (val === 'done') {
                 const ids = new Set(done.map(t => t.taskId));
@@ -563,6 +567,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     recipeVault[row.cocktailName].push({ name: row.ingredientName, amount: row.amount, color: tag, unit: row.unit });
                 });
+                normalisePctRows();
                 vaultLive = true;
                 try { localStorage.setItem(VAULT_CACHE_KEY, JSON.stringify(recipeVault)); } catch {}
                 // Render OUTSIDE the network try/catch — a rendering bug must never
@@ -586,6 +591,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const cached = localStorage.getItem(VAULT_CACHE_KEY);
             if (cached) {
                 recipeVault = JSON.parse(cached);
+                normalisePctRows();
                 if (lText) lText.innerText = "OFFLINE — CACHED COPY";
                 renderVault();
                 try { renderClarify(); } catch {}
@@ -684,6 +690,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     html += `<span class="ing-amount">${Math.round((ing.amount || 0) * round)}ml <span class="unit-note">clarify</span></span></div>`;
                 } else if (isDashCat(ing.color)) {
                     html += `<span class="ing-amount">${Math.round((ing.amount || 0) * round)} ${ing.unit || 'dash'}</span></div>`;
+                } else if (pctFromUnit(ing.unit) != null) {
+                    html += `<span class="ing-amount">${r1(pctFromUnit(ing.unit))}%`
+                          + `<span class="vt-sub"> \u00b7 ${formatAmount(ing.amount * round)}ml</span></span></div>`;
                 } else {
                     html += `<span class="ing-amount">${formatAmount(ing.amount * round)}ml</span></div>`;
                 }
@@ -777,6 +786,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         amtHtml = `${formatAmount(Math.round((ing.amount || 0) * factor))}ml <span class="unit-note">clarify</span>`;
                     } else if (isDashCat(ing.color)) {
                         amtHtml = `${ing.amount || 0} ${ing.unit || 'dash'}`;
+                    } else if (pctFromUnit(ing.unit) != null) {
+                        amtHtml = `${r1(pctFromUnit(ing.unit))}%<span class="unit-note">${formatAmount(Math.round((ing.amount || 0) * factor))}ml</span>`;
                     } else {
                         amtHtml = `${formatAmount(Math.round((ing.amount || 0) * factor))}ml`;
                     }
@@ -1437,6 +1448,17 @@ document.addEventListener('DOMContentLoaded', () => {
             html += `<div class="cl-moved"><b>Spec changed since your last make</b>`
                   + moved.map(m => `<span>${m}</span>`).join('') + `</div>`;
         }
+        // What you wrote down last time, before you make it again. The star
+        // already means "this is the one to repeat", so its note is the note
+        // for next time — it just needed to be somewhere you would read it
+        // rather than folded away in a history row.
+        const noted = (keeperRun(c) && keeperRun(c).note) ? keeperRun(c)
+                    : [...(c.log || [])].reverse().find(r => r.note);
+        if (noted && noted.note) {
+            const star = keeperRun(c) && runId(keeperRun(c)) === runId(noted);
+            html += `<div class="cl-lastnote">${star ? '\u2605 ' : ''}${noted.note}`
+                  + `<i>${shortDate(noted.ts)}</i></div>`;
+        }
 
         // --- how much are we making ---
         const editing = clarifySpecEdit === full;
@@ -1477,8 +1499,42 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // --- what comes back, only once it has been measured ---
+        //
+        // Strength belongs here, beside the volume, not stranded under the
+        // history. And once a make is logged it is worked out from that make's
+        // own milk: the planned ratio describes the recipe, the run describes
+        // the bottle in the fridge, and only one of those is what you pour.
+        // Shared by the history and the prompt below it, which are siblings.
+        // The Brix comparison belongs on the make it describes, not in a block
+        // of its own below the table.
+        const prevBrix = [...(c.log || [])].reverse().find(r => r.brix > 0 && runId(r) !== runId(lastRun(c) || {}));
+        const shownBrix = c.brix || (lastRun(c) || {}).brix || 0;
+        const brixNudge = (r) => {
+            if (!prevBrix || !(prevBrix.brix > 0) || !(r.brix > 0)) return '';
+            if (runId(r) !== runId(lastRun(c) || {})) return '';
+            const d = r.brix - prevBrix.brix;
+            if (Math.abs(d) < 1) return `<div class="cl-runbrix">same as ${shortDate(prevBrix.ts)}</div>`;
+            const back = d > 0 ? `${Math.round(out * (r.brix / prevBrix.brix - 1))} ml water brings it back`
+                               : `${Math.round(out * (prevBrix.brix - r.brix) / 100)} g sugar brings it back`;
+            return `<div class="cl-runbrix">${r1(Math.abs(d))} ${d > 0 ? 'above' : 'below'} ${shortDate(prevBrix.ts)} \u2014 ${back}</div>`;
+        };
+        const specAbvPct = sectionAbv(full);
+        const keeper = keeperRun(c) || lastRun(c);
+        const runMilk = keeper && keeper.in > 0 ? (keeper.milk || 0) : null;
+        const fromRun = runMilk != null;
+        const finalAbv = fromRun
+            ? specAbvPct.pct * keeper.in / (keeper.in + runMilk)
+            : (jar > 0 ? specAbvPct.pct * input / jar : 0);
+
         if (!editing) {
         html += `<div class="cl-sec">WHAT YOU GET BACK</div>`;
+        if (specAbvPct.pct > 0) {
+            html += `<div class="ir"><span>ABV${fromRun ? `<i class="cl-when">as made ${shortDate(keeper.ts)}</i>` : ''}</span>`
+                  + `<b class="cl-was">${r1(specAbvPct.pct)}%</b><b>\u2192 ${r1(finalAbv)}%</b></div>`;
+            if (specAbvPct.missing.length) {
+                html += `<button class="cl-warn">${specAbvPct.missing.length === 1 ? 'This is' : 'These are'} on the category default, not the bottle \u2014 ${specAbvPct.missing.join(', ')}. Tap to set.</button>`;
+            }
+        }
         if (y) {
             const recent = (c.log || []).filter(r => r.out > 0 && (r.in + (r.milk || 0)) > 0)
                 .slice(-4).map(r => Math.round(r.out / (r.in + (r.milk || 0)) * 100));
@@ -1555,39 +1611,22 @@ document.addEventListener('DOMContentLoaded', () => {
                          + `<button class="cl-star" data-id="${runId(r)}">${isK ? '\u2605' : '\u2606'}</button></div>`
                          + (under.length ? `<div class="cl-runnote">${under.join(' \u00b7 ')}</div>` : '')
                          + (diff.length ? `<div class="cl-rundiff">${diff.join(' \u00b7 ')}</div>` : '')
+                         + brixNudge(r)
                          + `</div>`;
                 }).join('') + `</div>`;
             }
         }
 
         }
-        // --- after clarifying ---
-        const abv = sectionAbv(full);
-        const finalAbv = jar > 0 ? abv.pct * input / jar : 0;
-
+        // --- brix ---
+        // The reading itself is a column in the history and the comparison now
+        // sits on the make it describes, so all that is left here is the way to
+        // record one when there is nothing measured yet.
         if (!editing) {
-        html += `<div class="cl-sec">AFTER CLARIFYING</div>`
-              + `<div class="ir"><span>ABV</span><b class="cl-was">${r1(abv.pct)}%</b><b>\u2192 ${r1(finalAbv)}%</b></div>`;
-        if (abv.missing.length) {
-            html += `<button class="cl-warn">${abv.missing.length === 1 ? 'This is' : 'These are'} on the category default, not the bottle \u2014 ${abv.missing.join(', ')}. Tap to set.</button>`;
-        }
-        // Brix is measured, and the only thing worth measuring it against is the
-        // last one you made — an average across recipe versions compares a drink
-        // against one you no longer make.
-        const prev = [...(c.log || [])].reverse().find(r => r.brix > 0 && runId(r) !== runId(lastRun(c) || {}));
-        const shown = c.brix || (lastRun(c) || {}).brix || 0;
-        html += `<div class="cl-sec">BRIX</div>`
-              + `<div class="ir"><span>this batch</span><b>${num('brix', shown ? r1(shown) : 'measure')}</b></div>`
-              + edit('brix', 'Brix this batch', shown || '', 'Bx');
-        if (prev && prev.brix > 0) {
-            const d = shown - prev.brix;
-            html += `<div class="ir"><span>previously</span><b class="cl-was">${r1(prev.brix)}`
-                  + `<i class="cl-when">${shortDate(prev.ts)}</i></b></div>`;
-            if (shown && Math.abs(d) >= 1) {
-                const back = d > 0 ? `${Math.round(out * (shown / prev.brix - 1))} ml water brings it back`
-                                   : `${Math.round(out * (prev.brix - shown) / 100)} g sugar brings it back`;
-                html += `<div class="cl-fix">${r1(Math.abs(d))} ${d > 0 ? 'above' : 'below'} last time \u2014 ${back}</div>`;
-            }
+        if (!shownBrix) {
+            html += `<div class="cl-sec">BRIX</div>`
+                  + `<div class="ir"><span>this batch</span><b>${num('brix', 'measure')}</b></div>`
+                  + edit('brix', 'Brix this batch', '', 'Bx');
         }
         html += `<div class="cl-noteswrap"><textarea class="cl-notes" placeholder="How you make it, what to watch for\u2026">${c.notes || ''}</textarea></div>`;
         }
@@ -2278,7 +2317,43 @@ document.addEventListener('DOMContentLoaded', () => {
     const isClarifyRow = (r) => r && isDashCat(r.color) && r.unit === 'clarify';
     // Mixers are normally topped, not measured — but can be given an ml amount
     // when they're part of a batch rather than poured at service.
-    const MIXER_UNITS = ['top', 'ml'];
+    const MIXER_UNITS = ['top', 'ml', '%'];
+    // A mixer given as a share of its bottle — "half a ginger beer" — is how
+    // these get poured and counted behind the bar. The share rides in `unit`
+    // as "50%", which the sheet already carries as free text, so nothing in
+    // the backend has to change. `amount` stays millilitres throughout, so
+    // every total, ABV and batch sum keeps working untouched.
+    const pctFromUnit = (u) => {
+        const m = /^(\d+(?:\.\d+)?)\s*%$/.exec(String(u || ''));
+        return m ? parseFloat(m[1]) : null;
+    };
+    const mlFromPct = (name, pct) => Math.round(getIngBottleSize(name) * pct / 100);
+    // Change a bottle from 200 to 250 and every spec that pours a share of it
+    // follows, because the share is what was stored and the millilitres are
+    // worked out again here.
+    // In the builder a share is edited as the number you typed, so 50% shows 50
+    // in the box with the pill reading %. It becomes millilitres again on save.
+    const toBuilderIng = (ing) => {
+        const pct = pctFromUnit(ing.unit);
+        return pct != null
+            ? { amount: pct, name: ing.name, cat: ing.color, unit: '%' }
+            : { amount: ing.amount, name: ing.name, cat: ing.color, unit: ing.unit };
+    };
+    const fromBuilderIng = (ing) => {
+        const isPct = isTopCat(ing.cat) && ing.unit === '%';
+        const pct = isPct ? (parseFloat(ing.amount) || 0) : null;
+        return {
+            amount: isPct ? mlFromPct(ing.name, pct) : parseFloat(ing.amount),
+            unit:   isPct ? `${pct}%` : (isDashCat(ing.cat) ? (ing.unit || 'dash')
+                                      : (isTopCat(ing.cat) ? (ing.unit || 'top') : ''))
+        };
+    };
+    function normalisePctRows() {
+        Object.values(recipeVault || {}).forEach(rows => (rows || []).forEach(r => {
+            const pct = pctFromUnit(r.unit);
+            if (pct != null) r.amount = mlFromPct(r.name, pct);
+        }));
+    }
     // Soda and the other mixers lengthen a drink the same way — topped by eye or
     // measured in ml — so the behaviour is shared and only the label differs.
     const TOP_CATS = ['mixer-fizz', 'soda-fizz'];
@@ -2354,10 +2429,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     `;
                 } else if (isTopCat(ing.cat)) {
                     const mu = ing.unit || 'top';
+                    // At %, the resolved millilitres sit beside the box — a wrong
+                    // bottle size shows up here rather than inside an ABV later.
+                    const asMl = mu === '%'
+                        ? `<i class="mixer-ml">${mlFromPct(ing.name, parseFloat(ing.amount) || 0)} ml</i>` : '';
                     amountHtml = `
                         <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
-                           ${mu === 'ml' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
-                           <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>
+                           ${mu !== 'top' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
+                           <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>${asMl}
                         </div>
                     `;
                 } else {
@@ -2414,7 +2493,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         const i = MIXER_UNITS.indexOf(t.unit || 'top');
                         t.unit = MIXER_UNITS[(i + 1) % MIXER_UNITS.length];
                         if (t.unit === 'top') t.amount = 1;      // keeps it past the save filter
-                        else if (!t.amount) t.amount = 100;
+                        else if (t.unit === '%') t.amount = 50;  // half a bottle, the usual case
+                        else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100);
                         renderBuilder();
                     });
                 }
@@ -2771,10 +2851,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 payload.push({
                     cocktailName: fullName,
                     ingredientName: capitalize(ing.name.trim()),
-                    amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
+                    amount: isStatic ? (parseFloat(ing.amount) || 1) : fromBuilderIng(ing).amount,
                     bottleSize: 0,
                     categoryTag: ing.cat,
-                    unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
+                    unit: fromBuilderIng(ing).unit
                 });
             });
             setBatchMode(fullName, 'bottle');
@@ -2815,10 +2895,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 payload.push({
                     cocktailName: sectionName,
                     ingredientName: capitalize(ing.name.trim()),
-                    amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
+                    amount: isStatic ? (parseFloat(ing.amount) || 1) : fromBuilderIng(ing).amount,
                     bottleSize: 0,
                     categoryTag: ing.cat,
-                    unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
+                    unit: fromBuilderIng(ing).unit
                 });
             });
         });
@@ -3173,10 +3253,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 `;
             } else if (isTopCat(ing.cat)) {
                 const mu = ing.unit || 'top';
+                const asMl = mu === '%'
+                    ? `<i class="mixer-ml">${mlFromPct(ing.name, parseFloat(ing.amount) || 0)} ml</i>` : '';
                 amountHtml = `
                     <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
-                       ${mu === 'ml' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
-                       <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>
+                       ${mu !== 'top' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
+                       <button class="unit-pill mixer-unit ${ing.cat}" data-unit="${mu}">${mu}</button>${asMl}
                     </div>
                 `;
             } else {
@@ -3234,7 +3316,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const i = MIXER_UNITS.indexOf(t.unit || 'top');
                     t.unit = MIXER_UNITS[(i + 1) % MIXER_UNITS.length];
                     if (t.unit === 'top') t.amount = 1;
-                    else if (!t.amount) t.amount = 100;
+                    else if (t.unit === '%') t.amount = 50;
+                    else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100);
                     renderBatchIngredients();
                     updateBatchYieldDisplay();
                 });
@@ -3399,7 +3482,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- THE SHELF ---
     const SHELF_KEY = 'codex_shelf_v1';
-    let shelfData = {};
     let shelfAddState = null;
     const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'soda-fizz': 'SODA', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
     const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'soda-fizz': 0, 'mixer-fizz': 0, 'bitters-rust': 44, 'tincture-herb': 40, 'egg-silk': 0, 'static-ruby': 45 };
@@ -3633,7 +3715,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     })();
 
-    let shelfOnlyUnchecked = false;
+    // 'all', 'out', 'unchecked', or a category key. The rows were already
+    // sorted by category and then by name — what was missing was any sign of
+    // that, so the whole thing read as one undifferentiated scroll.
+    let shelfFilter = 'all';
     window.renderShelf = function() {
         const list = document.getElementById('shelf-list');
         if (!list) return;
@@ -3650,19 +3735,39 @@ document.addEventListener('DOMContentLoaded', () => {
         // Anything still carrying the strength its category guessed at. Those
         // numbers feed every ABV the app works out, so they are worth a sweep.
         const unchecked = entries.filter(([, d]) => BOTTLED_CATS.includes(d.category) && d.abvAuto);
-        if (unchecked.length) {
-            const bar = document.createElement('button');
-            bar.className = 'shelf-unchecked' + (shelfOnlyUnchecked ? ' on' : '');
-            bar.innerText = shelfOnlyUnchecked
-                ? `SHOWING ${unchecked.length} UNCHECKED \u00b7 SHOW ALL`
-                : `${unchecked.length} STRENGTH${unchecked.length === 1 ? '' : 'S'} NEVER CHECKED \u00b7 REVIEW`;
-            bar.addEventListener('click', () => {
+        const outOfStock = entries.filter(([, d]) => d.inStock === false);
+
+        const chips = [{ key: 'all', label: 'ALL', n: entries.length }];
+        const seenCats = [];
+        entries.forEach(([, d]) => { if (!seenCats.includes(d.category)) seenCats.push(d.category); });
+        seenCats.forEach(c => chips.push({
+            key: c, label: shelfCatLabels[c] || 'OTHER', cat: c,
+            n: entries.filter(([, d]) => d.category === c).length }));
+        if (outOfStock.length) chips.push({ key: 'out', label: 'OUT', n: outOfStock.length });
+        if (unchecked.length) chips.push({ key: 'unchecked', label: 'UNCHECKED', n: unchecked.length });
+        if (!chips.some(ch => ch.key === shelfFilter)) shelfFilter = 'all';
+
+        const chipRow = document.createElement('div');
+        chipRow.className = 'shelf-chips';
+        chips.forEach(ch => {
+            const b = document.createElement('button');
+            b.className = 'shelf-chip' + (ch.cat ? ' ' + ch.cat : '') + (shelfFilter === ch.key ? ' on' : '');
+            b.innerHTML = `${ch.label}<i>${ch.n}</i>`;
+            b.addEventListener('click', () => {
                 triggerHaptic('light');
-                shelfOnlyUnchecked = !shelfOnlyUnchecked;
+                shelfFilter = ch.key;
                 renderShelf();
             });
-            list.appendChild(bar);
-        } else if (shelfOnlyUnchecked) shelfOnlyUnchecked = false;
+            chipRow.appendChild(b);
+        });
+        list.appendChild(chipRow);
+
+        if (shelfFilter === 'unchecked') {
+            const note = document.createElement('div');
+            note.className = 'shelf-filter-note';
+            note.innerText = 'These are on the category default, not the bottle.';
+            list.appendChild(note);
+        }
 
         const paste = document.createElement('button');
         paste.className = 'shelf-paste';
@@ -3670,7 +3775,32 @@ document.addEventListener('DOMContentLoaded', () => {
         paste.addEventListener('click', () => { triggerHaptic('light'); openPasteStrengths(); });
         list.appendChild(paste);
 
-        (shelfOnlyUnchecked ? unchecked : entries).forEach(([name, data]) => {
+        const shown = shelfFilter === 'all' ? entries
+            : shelfFilter === 'out' ? outOfStock
+            : shelfFilter === 'unchecked' ? unchecked
+            : entries.filter(([, d]) => d.category === shelfFilter);
+
+        if (!shown.length) {
+            const empty = document.createElement('p');
+            empty.className = 'text-muted text-sm';
+            empty.style.cssText = 'margin-top:16px; padding:8px;';
+            empty.innerText = 'Nothing here.';
+            list.appendChild(empty);
+            return;
+        }
+
+        // A header per category block, pinned while you scroll it, so the
+        // ordering that was always there is something you can see and steer by.
+        let lastCat = null;
+        shown.forEach(([name, data]) => {
+            if (data.category !== lastCat) {
+                lastCat = data.category;
+                const h = document.createElement('div');
+                h.className = `shelf-cat-head ${data.category}`;
+                const n = shown.filter(([, d]) => d.category === data.category).length;
+                h.innerHTML = `<span>${shelfCatLabels[data.category] || 'OTHER'}</span><i>${n}</i>`;
+                list.appendChild(h);
+            }
             const row = document.createElement('div');
             row.className = `shelf-row ${data.category}${data.inStock === false ? ' shelf-row-oos' : ''}`;
             const bottle = getIngBottleSize(name);
@@ -3705,14 +3835,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.classList.toggle('shelf-row-oos', !nowIn);
             });
             const abvIn = row.querySelector('.shelf-abv-input');
-            let abvTimer = null;
+            const abvSuffix = row.querySelector('.shelf-abv-suffix');
+            let abvTimer = null, tickTimer = null;
+            // Saving silently is what made this untrustworthy the first time.
+            // The % turns into a tick for a moment, so you never have to wonder;
+            // and a value we cannot use says so instead of doing nothing at all.
             const commitAbv = (e) => {
-                const v = parseFloat(e.target.value);
-                if (!(v >= 0) || v > 100) return;
+                const raw = String(e.target.value).trim();
+                const v = parseFloat(raw);
+                const ok = raw !== '' && v >= 0 && v <= 100;
+                e.target.classList.toggle('bad', !ok);
+                if (!ok) return;
                 shelfData[name].abv = v;
                 shelfData[name].abvAuto = false;
                 e.target.classList.remove('auto');
                 saveShelf();
+                if (abvSuffix) {
+                    abvSuffix.textContent = '\u2713';
+                    abvSuffix.classList.add('saved');
+                    clearTimeout(tickTimer);
+                    tickTimer = setTimeout(() => {
+                        abvSuffix.textContent = '%';
+                        abvSuffix.classList.remove('saved');
+                    }, 1100);
+                }
             };
             abvIn.addEventListener('input', (e) => {
                 clearTimeout(abvTimer);
@@ -3738,8 +3884,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 e.stopPropagation(); triggerHaptic('light');
                 const btn = e.target;
                 openNumberModal(`${name.toUpperCase()} BOTTLE`, getIngBottleSize(name), 'ml', (ml) => {
+                    // any spec pouring a share of this bottle moves with it
                     setIngBottleSize(name, ml);
+                    normalisePctRows();
                     btn.innerText = `${ml}ml`;   // in place, no jump
+                    try { renderVault(); } catch {}
                 });
             });
             const shelfActions = () => {
@@ -4055,7 +4204,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (sbi) sbi.value = standaloneBottleML;
             builderState = { name: standaloneLabel(name), sections: [{ name: 'MAIN', ingredients: [] }] };
             (recipeVault[name] || []).forEach(ing => {
-                builderState.sections[0].ingredients.push({ amount: ing.amount, name: ing.name, cat: ing.color, unit: ing.unit });
+                builderState.sections[0].ingredients.push(toBuilderIng(ing));
             });
             document.getElementById('builder-name').value = standaloneLabel(name);
             applyBuilderKind();
@@ -4078,7 +4227,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (y) sec.yieldML = y;
             }
             (recipeVault[sectionName] || []).forEach(ing => {
-                sec.ingredients.push({ amount: ing.amount, name: ing.name, cat: ing.color, unit: ing.unit });
+                sec.ingredients.push(toBuilderIng(ing));
             });
             builderState.sections.push(sec);
         });
@@ -4428,6 +4577,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const OPS_KEY = 'codex_ops_v1';
     let opsData = { opening: [], prep: [], closing: [], periodic: [], restock: [] };
     let activeOpsCategory = 'prep';
+    let boardWipeArmed = false;          // foot-of-board clear needs two taps
+    let boardWipeTimer = null;
 
     // --- OPS CLOUD SYNC (per-task rows; multi-user safe) ---
     // Each task is its own sheet row keyed by taskId. Only CHANGED tasks are
@@ -4885,9 +5036,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return txt.toLowerCase().endsWith(suffix.toLowerCase())
             ? txt.slice(0, txt.length - suffix.length) : txt;
     };
-    const COLLAPSE_MIN = 5;    // sections shorter than this never hide anything
-    const COLLAPSE_KEEP = 4;   // ...and the first few always stay visible
-    const openPrepGroups = new Set();
 
     // Three rows for one juice batch is never right — collapse them. Runs on
     // every load, so it also repairs whatever created them.
@@ -4995,12 +5143,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function saveOps() {
         // SAFETY: never let an empty in-memory state overwrite real stored data.
-        // If we hold zero tasks but storage has some, the load failed — bail out instead of wiping.
-        if (opsTaskCount(opsData) === 0) {
+        // The case this guards is a failed load — we hold nothing because the
+        // read threw, not because the board was emptied on purpose.
+        //
+        // It used to refuse on an empty state alone, which also caught the
+        // honest case: clear the whole board and the screen emptied while
+        // storage kept every task, so they came back on the next open. A
+        // successful read is the thing that tells the two apart.
+        if (opsTaskCount(opsData) === 0 && !opsLoadedOk) {
             try {
                 const existing = JSON.parse(localStorage.getItem(OPS_KEY) || 'null');
                 if (opsTaskCount(existing) > 0) {
-                    console.error('saveOps aborted: refusing to overwrite stored tasks with an empty state.');
+                    console.error('saveOps aborted: load failed, refusing to overwrite stored tasks.');
                     return;
                 }
             } catch {}
@@ -5116,7 +5270,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function getIngBottleSize(name) {
         const m = loadIngBottles();
-        return m[(name || '').toLowerCase().trim()] || 700;
+        const set = m[(name || '').toLowerCase().trim()];
+        if (set) return set;
+        const sh = shelfData && shelfData[name];
+        return (sh && isTopCat(sh.category)) ? FIZZ_BOTTLE_ML : 700;
     }
     function setIngBottleSize(name, ml) {
         const m = loadIngBottles();
@@ -5531,37 +5688,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // PREP section headers double as drop targets so you can drag a task
         // into a section even when it's empty.
-        function prepGroupHidden(t, all) {
-            const grp = prepGroupOf(t);
-            if (openPrepGroups.has(grp)) return false;
-            const members = all.filter(x => prepGroupOf(x) === grp);
-            if (members.length < COLLAPSE_MIN) return false;
-            if (t.urgent || t.completed) return false;
-            if ((t.made || 0) > 0) return false;
-            // Always keep the top of the section visible. Batches are sorted by
-            // qty, so these are the biggest jobs — collapsing to a bare header
-            // on a fresh shift would hide the whole night's work.
-            const pos = members.findIndex(x => x.taskId === t.taskId && x.text === t.text);
-            return pos >= COLLAPSE_KEEP;
-        }
+        //
+        // Sections used to hide their tail behind a +N MORE. A board whose only
+        // job is to not lose work should never be the thing that loses it, so
+        // every task is on screen and a long night just scrolls.
         function makePrepHeader(label, members) {
             const header = document.createElement('div');
             header.className = 'ops-prep-section grp-' + label.toLowerCase().replace(/[^a-z]+/g, '-');
-            const hidden = (members || []).filter(t => prepGroupHidden(t, members)).length;
             header.innerHTML = `<span class="grp-name">${label}</span><span class="grp-count">${(members || []).length}</span>`;
-            if (hidden > 0 || openPrepGroups.has(label)) {
-                const more = document.createElement('button');
-                more.className = 'grp-more';
-                more.textContent = openPrepGroups.has(label) ? 'SHOW LESS' : `+${hidden} MORE`;
-                more.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    triggerHaptic('light');
-                    if (openPrepGroups.has(label)) openPrepGroups.delete(label);
-                    else openPrepGroups.add(label);
-                    renderOpsList();
-                });
-                header.appendChild(more);
-            }
             return header;
         }
 
@@ -5584,9 +5718,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     container.appendChild(makePrepHeader(grp, members));
                     lastPrepGroup = grp;
                 }
-                // Long sections hide their tail, but never anything you are
-                // actually working on.
-                if (prepGroupHidden(taskObj, sortedTasks)) return;
             }
 
             const subCount = (taskObj.subtasks || []).length;
@@ -6333,6 +6464,31 @@ document.addEventListener('DOMContentLoaded', () => {
             container.appendChild(row);
         });
 
+        // Past every task, which is where a shift actually ends. Two taps, same
+        // arming as the one in the add sheet, so it cannot go off by accident.
+        if (isPrep && sortedTasks.length) {
+            const wipe = document.createElement('button');
+            wipe.className = 'ops-wipe' + (boardWipeArmed ? ' armed' : '');
+            wipe.innerHTML = `<span>${boardWipeArmed ? 'Tap again to clear everything' : 'Clear the board'}</span>`
+                           + `<i>${tasks.length}</i>`;
+            wipe.addEventListener('click', () => {
+                if (!boardWipeArmed) {
+                    boardWipeArmed = true;
+                    triggerHaptic('medium');
+                    renderOpsList();
+                    clearTimeout(boardWipeTimer);
+                    boardWipeTimer = setTimeout(() => {      // forgets if you walk away
+                        if (boardWipeArmed) { boardWipeArmed = false; renderOpsList(); }
+                    }, 4000);
+                    return;
+                }
+                triggerHaptic('heavy');
+                boardWipeArmed = false;
+                clearTimeout(boardWipeTimer);
+                clearPrep(() => true);
+            });
+            container.appendChild(wipe);
+        } else if (boardWipeArmed) boardWipeArmed = false;
     }
 
     loadOps();
