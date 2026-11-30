@@ -46,6 +46,18 @@ document.addEventListener('DOMContentLoaded', () => {
     // in dashes, never part of the drink's volume. They only differ in what they
     // are, so the behaviour lives in one predicate and the categories stay free
     // to carry their own label and colour.
+    // K2 is the big fridge, K3 is dry storage. Spirits, liqueurs, bitters and
+    // tinctures live on a dry shelf; everything else is assumed cold until told
+    // otherwise. Falling back to K2 for everything put the whole back bar in
+    // the fridge on the restock list.
+    const DRY_CATS = ['amber-glow', 'neon-cyan', 'bitters-rust', 'tincture-herb'];
+    const locForCat = (cat) => DRY_CATS.includes(cat) ? 'K3' : 'K2';
+    function locFor(name) {
+        const d = shelfData && shelfData[name];
+        if (d && d.loc) return d.loc;
+        return locForCat(d && d.category);
+    }
+
     const DASH_CATS = ['static-ruby', 'bitters-rust', 'egg-silk', 'tincture-herb'];
     const isDashCat = (c) => DASH_CATS.includes(c);
 
@@ -3373,7 +3385,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="number" class="shelf-abv-input" value="${data.abv || 0}" min="0" max="100" aria-label="ABV for ${name}">
                     <span class="shelf-abv-suffix">%</span>
                     <button class="shelf-bottle-btn" aria-label="Bottle size for ${name}">${bottle}ml</button>
-                    <button class="shelf-loc-btn" aria-label="Restock location for ${name}">${data.loc || 'K2'}</button>
+                    <button class="shelf-loc-btn${data.loc ? ' set' : ''}" aria-label="Restock location for ${name}">${data.loc || locForCat(data.category)}</button>
                 </span>`;
             row.querySelector('.shelf-stock-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
@@ -3385,7 +3397,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (!opsData.restock) opsData.restock = [];
                     const already = opsData.restock.some(t => !t.completed && (t.text || '').toLowerCase() === name.toLowerCase());
                     if (!already) {
-                        opsData.restock.push({ text: name, completed: false, subtasks: [], loc: shelfData[name].loc || 'K2' });
+                        opsData.restock.push({ text: name, completed: false, subtasks: [], loc: locFor(name) });
                         saveOps();
                         showToast(`"${name}" added to restock`);
                     }
@@ -3415,7 +3427,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // Where you fetch it from — set once, auto-fills the restock list after
             row.querySelector('.shelf-loc-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
-                const next = (shelfData[name].loc === 'K3') ? 'K2' : 'K3';
+                const next = (locFor(name) === 'K3') ? 'K2' : 'K3';
                 shelfData[name].loc = next;
                 saveShelf();
                 e.target.innerText = next;   // in place, no re-sort
@@ -6145,9 +6157,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!opsData.restock) opsData.restock = [];
         const exists = opsData.restock.some(t => !t.completed && (t.text || '').toLowerCase() === name.toLowerCase());
         if (exists) { showToast(`"${name}" is already on the list`); return; }
-        opsData.restock.push({ text: name, completed: false, subtasks: [], loc: loc || 'K2' });
+        const where = loc || locFor(name);
+        opsData.restock.push({ text: name, completed: false, subtasks: [], loc: where });
         saveOps();
-        pushPrepHistory({ text: name, restock: true, loc: loc || 'K2' });
+        pushPrepHistory({ text: name, restock: true, loc: where });
         renderOpsList();
     }
 
@@ -6183,7 +6196,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const needTxt = bottled ? `${bottles.toFixed(1).replace(/\.0$/, '')} btl` : `${total}ml`;
             const shelf = Object.keys(shelfData || {}).find(k => k.toLowerCase() === ing.name.toLowerCase());
             const outOfStock = shelf && shelfData[shelf].inStock === false;
-            const loc = shelf ? (shelfData[shelf].loc || 'K2') : 'K2';
+            const loc = shelf ? locFor(shelf) : 'K2';
             // Pre-tick when it'll eat most of a bottle, or it's already flagged out
             if ((bottled && bottles >= 0.6) || outOfStock) chosen.add(i);
             const row = document.createElement('div');
@@ -6269,7 +6282,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const name = capitalize((input.value || '').trim());
         if (!name) return;
         const known = Object.keys(shelfData || {}).find(k => k.toLowerCase() === name.toLowerCase());
-        const loc = known ? (shelfData[known].loc || 'K2') : null;
+        const loc = known ? locFor(known) : null;
         const finish = (l) => { addRestockItem(known || name, l); closeRestockAddSheet(); };
         if (loc) finish(loc);
         else {
@@ -6309,7 +6322,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1) || a.localeCompare(b))
             .slice(0, 5)
             .forEach(n => {
-                const loc = shelfData[n].loc || 'K2';
+                const loc = locFor(n);
                 const el = document.createElement('div');
                 el.className = 'prep-sug';
                 el.innerHTML = `<span class="prep-sug-text">${n}</span><span class="prep-sug-qty">${loc}</span>`;
