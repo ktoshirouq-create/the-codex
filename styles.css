@@ -1110,3 +1110,15 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .cl-runtop span:first-child { font-family: inherit; font-weight: 400; font-size: 0.62rem; color: var(--text-muted); }
 .cl-trend { display: block; margin-top: 2px; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.5px; color: var(--text-muted); }
 .cl-when { display: block; margin-top: 1px; font-style: normal; font-size: 0.56rem; font-weight: 400; color: var(--text-muted); }
+.cl-run[data-ts] { cursor: pointer; }
+.cl-run[data-ts]:active { background: rgba(255,255,255,0.04); }
+.cl-run.editing { border-color: rgba(200,169,126,0.45); background: rgba(200,169,126,0.05); padding: 10px; }
+.cl-run.editing .cl-logform, .cl-run.editing .cl-logform2 { margin-top: 0; }
+.cl-run.editing .cl-logform2 { margin-top: 8px; }
+.cl-run.editing .cl-editfoot { margin-top: 12px; }
+.cl-rundel { flex: 0 0 auto; padding: 11px 13px; background: none; border: 1px solid rgba(214,106,122,0.4); border-radius: 9px; color: #d66a7a; font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 1px; cursor: pointer; }
+.cl-runcancel { flex: 0 0 auto; padding: 11px 13px; background: none; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 1px; cursor: pointer; }
+.cl-runsave { flex: 1; padding: 11px; background: rgba(200,169,126,0.18); border: 1px solid rgba(200,169,126,0.55); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 1px; cursor: pointer; }
+/* a date needs more room than a 4-digit millilitre reading */
+.cl-logform label.date, .cl-logform2 label.date { flex: 1.5; }
+.cl-logform input[type="date"], .cl-logform2 input[type="date"] { font-size: 0.62rem; padding: 8px 4px; }

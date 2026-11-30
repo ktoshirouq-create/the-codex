@@ -1257,7 +1257,10 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
     const lastRun = (c) => (c.log || []).length ? c.log[c.log.length - 1] : null;
-    const keeperRun = (c) => c.keeper ? (c.log || []).find(r => r.ts === c.keeper) : null;
+    // ts is the date written on the bottle and two batches can share one, so a
+    // run carries its own id. Runs logged before that are keyed by their date.
+    const runId = (r) => r.id || r.ts;
+    const keeperRun = (c) => c.keeper ? (c.log || []).find(r => runId(r) === c.keeper) : null;
 
     // What the recipe looked like at the moment a make happened, so a later
     // difference can say "the honey changed" instead of just "it tastes off".
@@ -1287,6 +1290,19 @@ document.addEventListener('DOMContentLoaded', () => {
         return out;
     }
 
+    // The bottle carries the date it was made, so that is what the log stores —
+    // noon local, to keep it on the right day whatever the clock says.
+    const dateInput = (ts) => {
+        const d = new Date(ts);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const dateValue = (str, fallback) => {
+        const m = String(str || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return fallback;
+        return new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
+    };
+    const shortDate = (ts) => new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+
     const fmtMl = (n) => n >= 1000 ? (Math.round(n / 10) / 100) + ' L' : Math.round(n) + ' ml';
     function inBottles(ml) {
         const b = Math.floor(ml / CL_BOTTLE), rest = Math.round(ml - b * CL_BOTTLE);
@@ -1315,6 +1331,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let clarifyEdit = null;       // which number is open for typing
     let clarifyLogOpen = null;    // which batch is logging a make
     let clarifyHistOpen = null;   // which batch has its history unfolded
+    let clarifyRunEdit = null;    // which logged run is open for correcting
     let clarifySpecEdit = null;   // which batch has its recipe open for changing
     const specPatch = new Map();  // ingredient name -> new amount, not yet saved
 
@@ -1340,7 +1357,8 @@ document.addEventListener('DOMContentLoaded', () => {
             head.addEventListener('click', () => {
                 triggerHaptic('light');
                 const was = openClarify.has(full);
-                openClarify.clear(); clarifyEdit = null; clarifyLogOpen = null; clarifyHistOpen = null;
+                openClarify.clear(); clarifyEdit = null; clarifyLogOpen = null;
+                clarifyHistOpen = null; clarifyRunEdit = null;
                 if (!was) openClarify.add(full);
                 renderClarify();
             });
@@ -1467,6 +1485,7 @@ document.addEventListener('DOMContentLoaded', () => {
         /* log + history live inside the "not editing" branch above */
         if (clarifyLogOpen === full) {
             html += `<div class="cl-logform">`
+                  + `<label class="date">Made<input type="date" class="cl-ldate" value="${dateInput(Date.now())}"></label>`
                   + `<label>In<input type="number" inputmode="decimal" class="cl-in" value="${Math.round(input)}"></label>`
                   + `<label>Milk<input type="number" inputmode="decimal" class="cl-milk" value="${Math.round(milk)}"></label>`
                   + `<label>Out<input type="number" inputmode="decimal" class="cl-out" value=""></label>`
@@ -1491,16 +1510,34 @@ document.addEventListener('DOMContentLoaded', () => {
                      + `<span>DATE</span><span>OUT</span><span>YIELD</span><span>BRIX</span><span></span></div>`
                      + [...runs].reverse().map(r => {
                     const pc = Math.round(r.out / (r.in + (r.milk || 0)) * 100);
-                    const isK = c.keeper === r.ts;
+                    const isK = c.keeper === runId(r);
                     const diff = (r !== ref && ref.spec) ? snapDiff(ref.spec, r.spec || {}) : [];
                     const under = [];
                     if (r.acid > 0) under.push(`${r1(r.acid)} g citric`);
                     if (r.note) under.push(r.note);
-                    return `<div class="cl-run${isK ? ' keep' : ''}">`
+                    if (clarifyRunEdit === runId(r)) {
+                        // Correcting a run you already logged: same fields, plus
+                        // a way to throw out one entered by mistake.
+                        return `<div class="cl-run editing">`
+                             + `<div class="cl-logform">`
+                             + `<label class="date">Made<input type="date" class="cl-edate" value="${dateInput(r.ts)}"></label>`
+                             + `<label>In<input type="number" inputmode="decimal" class="cl-ein" value="${Math.round(r.in || 0)}"></label>`
+                             + `<label>Milk<input type="number" inputmode="decimal" class="cl-emilk" value="${Math.round(r.milk || 0)}"></label>`
+                             + `<label>Out<input type="number" inputmode="decimal" class="cl-eout" value="${Math.round(r.out || 0)}"></label>`
+                             + `</div><div class="cl-logform2">`
+                             + `<label>Brix<input type="number" inputmode="decimal" class="cl-ebrix" value="${r.brix || ''}"></label>`
+                             + `<label>Citric g<input type="number" inputmode="decimal" class="cl-eacid" value="${r.acid || ''}"></label>`
+                             + `<label class="wide">Note<input type="text" class="cl-enote" value="${(r.note || '').replace(/"/g, '&quot;')}"></label>`
+                             + `</div><div class="cl-editfoot">`
+                             + `<button class="cl-rundel" data-id="${runId(r)}">DELETE</button>`
+                             + `<button class="cl-runcancel">CANCEL</button>`
+                             + `<button class="cl-runsave" data-id="${runId(r)}">SAVE</button></div></div>`;
+                    }
+                    return `<div class="cl-run${isK ? ' keep' : ''}" data-id="${runId(r)}">`
                          + `<div class="cl-runtop">`
-                         + `<span>${new Date(r.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</span>`
+                         + `<span>${shortDate(r.ts)}</span>`
                          + `<span>${fmtMl(r.out)}</span><span>${pc}%</span><span>${r.brix ? r1(r.brix) : '\u2014'}</span>`
-                         + `<button class="cl-star" data-ts="${r.ts}">${isK ? '\u2605' : '\u2606'}</button></div>`
+                         + `<button class="cl-star" data-id="${runId(r)}">${isK ? '\u2605' : '\u2606'}</button></div>`
                          + (under.length ? `<div class="cl-runnote">${under.join(' \u00b7 ')}</div>` : '')
                          + (diff.length ? `<div class="cl-rundiff">${diff.join(' \u00b7 ')}</div>` : '')
                          + `</div>`;
@@ -1522,7 +1559,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Brix is measured, and the only thing worth measuring it against is the
         // last one you made — an average across recipe versions compares a drink
         // against one you no longer make.
-        const prev = [...(c.log || [])].reverse().find(r => r.brix > 0 && r.ts !== (lastRun(c) || {}).ts);
+        const prev = [...(c.log || [])].reverse().find(r => r.brix > 0 && runId(r) !== runId(lastRun(c) || {}));
         const shown = c.brix || (lastRun(c) || {}).brix || 0;
         html += `<div class="cl-sec">BRIX</div>`
               + `<div class="ir"><span>this batch</span><b>${num('brix', shown ? r1(shown) : 'measure')}</b></div>`
@@ -1530,7 +1567,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (prev && prev.brix > 0) {
             const d = shown - prev.brix;
             html += `<div class="ir"><span>previously</span><b class="cl-was">${r1(prev.brix)}`
-                  + `<i class="cl-when">${new Date(prev.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</i></b></div>`;
+                  + `<i class="cl-when">${shortDate(prev.ts)}</i></b></div>`;
             if (shown && Math.abs(d) >= 1) {
                 const back = d > 0 ? `${Math.round(out * (shown / prev.brix - 1))} ml water brings it back`
                                    : `${Math.round(out * (prev.brix - shown) / 100)} g sugar brings it back`;
@@ -1640,14 +1677,16 @@ document.addEventListener('DOMContentLoaded', () => {
         body.querySelector('.cl-save')?.addEventListener('click', () => {
             const g = (sel) => parseFloat((body.querySelector(sel) || {}).value) || 0;
             const run = {
-                ts: Date.now(), in: g('.cl-in'), milk: g('.cl-milk'), out: g('.cl-out'),
+                id: Date.now(),
+                ts: dateValue((body.querySelector('.cl-ldate') || {}).value, Date.now()),
+                in: g('.cl-in'), milk: g('.cl-milk'), out: g('.cl-out'),
                 brix: g('.cl-lbrix'), acid: g('.cl-lacid'),
                 note: (body.querySelector('.cl-lnote') || {}).value || '',
                 spec: specSnapshot(full)
             };
             if (!(run.in > 0) || !(run.out > 0)) { body.querySelector('.cl-out')?.classList.add('bad'); return; }
             triggerHaptic('heavy');
-            const log = [...(c.log || []), run].slice(-CLARIFY_LOG_MAX);
+            const log = [...(c.log || []), run].sort((a, b) => a.ts - b.ts).slice(-CLARIFY_LOG_MAX);
             const patch = { log, input: run.in, inputBase: oneX(full) };
             if (run.brix > 0) patch.brix = run.brix;
             setClarify(full, patch);
@@ -1660,13 +1699,52 @@ document.addEventListener('DOMContentLoaded', () => {
         body.querySelector('.cl-hist')?.addEventListener('click', () => {
             triggerHaptic('light');
             clarifyHistOpen = clarifyHistOpen === full ? null : full;
+            clarifyRunEdit = null;
             renderClarify();
+        });
+        body.querySelectorAll('.cl-run[data-id]').forEach(row => row.addEventListener('click', (e) => {
+            if (e.target.closest('.cl-star')) return;
+            triggerHaptic('light');
+            const id = parseFloat(row.getAttribute('data-id'));
+            clarifyRunEdit = clarifyRunEdit === id ? null : id;
+            renderClarify();
+        }));
+        body.querySelector('.cl-runcancel')?.addEventListener('click', () => {
+            triggerHaptic('light'); clarifyRunEdit = null; renderClarify();
+        });
+        body.querySelector('.cl-runsave')?.addEventListener('click', (e) => {
+            const id = parseFloat(e.target.getAttribute('data-id'));
+            const g = (sel) => parseFloat((body.querySelector(sel) || {}).value) || 0;
+            const out = g('.cl-eout'), inn = g('.cl-ein');
+            if (!(inn > 0) || !(out > 0)) { body.querySelector('.cl-eout')?.classList.add('bad'); return; }
+            triggerHaptic('heavy');
+            const log = (c.log || []).map(r => runId(r) !== id ? r : Object.assign({}, r, {
+                id, ts: dateValue((body.querySelector('.cl-edate') || {}).value, r.ts),
+                in: inn, milk: g('.cl-emilk'), out,
+                brix: g('.cl-ebrix'), acid: g('.cl-eacid'),
+                note: (body.querySelector('.cl-enote') || {}).value || ''
+            })).sort((a, b) => a.ts - b.ts);
+            setClarify(full, { log });
+            clarifyRunEdit = null;
+            renderClarify();
+            showToast('Run updated');
+        });
+        body.querySelector('.cl-rundel')?.addEventListener('click', (e) => {
+            const id = parseFloat(e.target.getAttribute('data-id'));
+            triggerHaptic('heavy');
+            const log = (c.log || []).filter(r => runId(r) !== id);
+            const patch = { log };
+            if (c.keeper === id) patch.keeper = null;
+            setClarify(full, patch);
+            clarifyRunEdit = null;
+            renderClarify();
+            showToast('Run deleted');
         });
         body.querySelectorAll('.cl-star').forEach(st => st.addEventListener('click', (e) => {
             e.stopPropagation();
             triggerHaptic('medium');
-            const ts = parseFloat(st.getAttribute('data-ts'));
-            setClarify(full, { keeper: c.keeper === ts ? null : ts });
+            const id = parseFloat(st.getAttribute('data-id'));
+            setClarify(full, { keeper: c.keeper === id ? null : id });
             renderClarify();
         }));
         body.querySelector('.cl-warn')?.addEventListener('click', () => {
