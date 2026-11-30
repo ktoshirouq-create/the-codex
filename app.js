@@ -612,7 +612,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const METHODS = [
         { id: 'shaken',  label: 'SHAKEN',  dilution: 0.25 },
         { id: 'stirred', label: 'STIRRED', dilution: 0.20 },
-        { id: 'built',   label: 'BUILT',   dilution: 0.15 },
+        { id: 'built',   label: 'BUILT',   dilution: 0.10 },
         { id: 'poured',  label: 'POURED',  dilution: 0.05 }
     ];
     const readMethods = () => { try { return JSON.parse(localStorage.getItem(METHOD_KEY) || '{}') || {}; } catch { return {}; } };
@@ -1048,7 +1048,7 @@ document.addEventListener('DOMContentLoaded', () => {
           method: 'Hot water from the tap. Agave varies — measure and correct below.' },
         { id: 'p_saline', name: 'Saline solution', order: 4, strength: '20%', baseIdx: 0, baseDefault: 20,
           parts: [{ amt: 20, unit: 'g', ing: 'Salt' }, { amt: 80, unit: 'g', ing: 'Water' }],
-          method: '20g salt to 80g water by weight. Stir until clear.' },
+          method: 'By weight, not volume. Stir until it goes clear.' },
         { id: 'p_tincture', name: 'Spicy Tincture', order: 5, strength: '48H', baseIdx: 4, baseDefault: 500,
           parts: [{ amt: 2, unit: 'g', ing: 'Dried jalapeño' }, { amt: 1, unit: 'g', ing: 'Dried habanero' },
                   { amt: 1, unit: 'ea', ing: 'Carolina Reaper (whole)', locked: true },
@@ -1072,6 +1072,21 @@ document.addEventListener('DOMContentLoaded', () => {
             savePreps();
         }
         if (deriveBaseBrix()) savePreps();
+        if (fixSalineMethod()) savePreps();
+    }
+
+    // The seeded saline note used to spell out "20g salt to 80g water", which
+    // went wrong as soon as you scaled it. Rewrite that exact sentence only.
+    const OLD_SALINE_METHOD = '20g salt to 80g water by weight. Stir until clear.';
+    function fixSalineMethod() {
+        let changed = false;
+        Object.values(prepsData).forEach(p => {
+            if (p && p.method === OLD_SALINE_METHOD) {
+                p.method = 'By weight, not volume. Stir until it goes clear.';
+                changed = true;
+            }
+        });
+        return changed;
     }
 
     // Preps saved before the strength field existed know their own answer: a
