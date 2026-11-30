@@ -1066,9 +1066,6 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .cl-runs { margin-top: 8px; }
 .cl-run { padding: 9px 10px; margin-bottom: 6px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06); border-radius: 9px; }
 .cl-run.keep { border-color: rgba(200,169,126,0.45); background: rgba(200,169,126,0.06); }
-.cl-runtop { display: flex; align-items: center; gap: 10px; font-size: 0.7rem; color: var(--text-main); }
-.cl-runtop span:first-child { flex: 0 0 56px; color: var(--text-muted); font-size: 0.62rem; }
-.cl-runtop span:nth-child(2) { flex: 1; font-family: 'JetBrains Mono', monospace; font-weight: 700; }
 .cl-star { flex: 0 0 auto; padding: 2px 4px; background: none; border: none; color: var(--nodee-gold); font-size: 0.95rem; line-height: 1; cursor: pointer; }
 .cl-runnote { margin-top: 4px; font-size: 0.66rem; color: var(--text-muted); font-style: italic; }
 .cl-rundiff { margin-top: 4px; font-size: 0.62rem; color: #c8a97e; line-height: 1.45; }
@@ -1107,3 +1104,9 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .builder-method { flex: 1; padding: 9px 2px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: var(--text-muted); font-family: inherit; font-size: 0.52rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
 .builder-method.on { background: rgba(200,169,126,0.16); border-color: rgba(200,169,126,0.55); color: var(--nodee-gold); }
 .vault-method-row .ing-amount { display: flex; justify-content: flex-end; }
+.cl-runhead, .cl-runtop { display: grid; grid-template-columns: 52px 1fr 48px 44px 24px; align-items: center; gap: 6px; }
+.cl-runhead { padding: 0 10px 4px; font-size: 0.46rem; font-weight: 900; letter-spacing: 1.2px; color: var(--text-muted); }
+.cl-runtop { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; font-weight: 700; color: var(--text-main); }
+.cl-runtop span:first-child { font-family: inherit; font-weight: 400; font-size: 0.62rem; color: var(--text-muted); }
+.cl-trend { display: block; margin-top: 2px; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; font-weight: 700; letter-spacing: 0.5px; color: var(--text-muted); }
+.cl-when { display: block; margin-top: 1px; font-style: normal; font-size: 0.56rem; font-weight: 400; color: var(--text-muted); }

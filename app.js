@@ -613,10 +613,15 @@ document.addEventListener('DOMContentLoaded', () => {
         { id: 'shaken',  label: 'SHAKEN',  dilution: 0.25 },
         { id: 'stirred', label: 'STIRRED', dilution: 0.20 },
         { id: 'built',   label: 'BUILT',   dilution: 0.15 },
-        { id: 'neat',    label: 'NEAT',    dilution: 0    }
+        { id: 'poured',  label: 'POURED',  dilution: 0.05 }
     ];
     const readMethods = () => { try { return JSON.parse(localStorage.getItem(METHOD_KEY) || '{}') || {}; } catch { return {}; } };
-    const methodOf = (drink) => METHODS.find(m => m.id === readMethods()[String(drink).toLowerCase()]) || METHODS[0];
+    const methodOf = (drink) => {
+        const saved = readMethods()[String(drink).toLowerCase()];
+        return METHODS.find(m => m.id === saved)
+            || (saved === 'neat' ? METHODS.find(m => m.id === 'poured') : null)   // NEAT retired
+            || METHODS[0];
+    };
     function setMethod(drink, id) {
         const all = readMethods();
         all[String(drink).toLowerCase()] = id;
@@ -701,8 +706,8 @@ document.addEventListener('DOMContentLoaded', () => {
                           + `<span class="ing-amount"><button class="abv-method" data-drink="${cocktail}">${m.label}</button></span></div>`
                           + `<div class="result-row vault-abv-row"><span class="ing-name">ABV</span><span class="ing-amount">`
                           + (open
-                              ? `${r1(a.pct)}%<span class="vt-sub"> · before the ${a.topped[0].toLowerCase()}</span>`
-                              : `${r1(glass)}%<span class="vt-sub"> · ${r1(a.pct)}% before ice</span>`)
+                              ? `${r1(a.pct)}%<span class="vt-sub"> · ${a.topped[0].toLowerCase()} not counted</span>`
+                              : `${r1(a.pct)}%<span class="vt-sub"> \u2192 ${r1(glass)}% diluted</span>`)
                           + `</span></div>`;
                     const notes = [];
                     if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
@@ -716,7 +721,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 triggerHaptic('light');
                 const drink = e.target.getAttribute('data-drink');
                 openSelectModal('HOW IS IT MADE', METHODS.map(m => ({
-                    label: `${m.label}${m.dilution ? `   +${Math.round(m.dilution * 100)}% water` : '   no ice'}`
+                    label: `${m.label}   +${Math.round(m.dilution * 100)}% water`
                          + (methodOf(drink).id === m.id ? '   \u2713' : ''),
                     value: m.id
                 })), (id) => { setMethod(drink, id); renderVault(); });
@@ -1174,7 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const CLARIFY_KEY = 'codex_clarify_v1';
     const CLARIFY_HOUSE = '__house';
     const CLARIFY_DEFAULT_MILK = 0.30;
-    const CLARIFY_LOG_MAX = 8;
+    const CLARIFY_LOG_MAX = 20;
     const CL_BOTTLE = 700;
 
     const clarifyKey = (n) => String(n || '').toLowerCase().trim();
@@ -1203,9 +1208,6 @@ document.addEventListener('DOMContentLoaded', () => {
             milkRatio:  d.milkRatio > 0 ? d.milkRatio : 0,
             pour:       d.pour > 0 ? d.pour : 0,
             brix:       d.brix > 0 ? d.brix : 0,
-            targetBrix: d.targetBrix > 0 ? d.targetBrix : 0,
-            nowAcid:    d.nowAcid > 0 ? d.nowAcid : 0,
-            targetAcid: d.targetAcid > 0 ? d.targetAcid : 0,
             notes:      d.notes || '',
             keeper:     d.keeper || null,
             onBench:    !!d.onBench,
@@ -1445,7 +1447,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!editing) {
         html += `<div class="cl-sec">WHAT YOU GET BACK</div>`;
         if (y) {
-            html += `<div class="ir tot"><span>${Math.round(y.ratio * 100)}% OVER ${y.runs} MAKE${y.runs === 1 ? '' : 'S'}</span>`
+            const recent = (c.log || []).filter(r => r.out > 0 && (r.in + (r.milk || 0)) > 0)
+                .slice(-4).map(r => Math.round(r.out / (r.in + (r.milk || 0)) * 100));
+            html += `<div class="ir tot"><span>${Math.round(y.ratio * 100)}% OVER ${y.runs} MAKE${y.runs === 1 ? '' : 'S'}`
+                  + (recent.length > 1 ? `<i class="cl-trend">${recent.join(' \u00b7 ')}</i>` : '')
+                  + `</span>`
                   + `<b>${num('out', fmtMl(out))}</b></div>`
                   + edit('out', 'You get back', Math.round(out), 'ml')
                   + `<div class="cl-bottles">${inBottles(out)}${pour > 0 ? ` · ${drinksAt(out)} drinks at ${pour} ml` : ''}</div>`;
@@ -1467,7 +1473,8 @@ document.addEventListener('DOMContentLoaded', () => {
                   + `</div>`
                   + `<div class="cl-logform2">`
                   + `<label>Brix<input type="number" inputmode="decimal" class="cl-lbrix" value="${c.brix || ''}"></label>`
-                  + `<label class="wide">Note<input type="text" class="cl-lnote" placeholder="anything odd about this one"></label>`
+                  + `<label>Citric g<input type="number" inputmode="decimal" class="cl-lacid" value=""></label>`
+                  + `<label class="wide">Note<input type="text" class="cl-lnote" placeholder="anything odd"></label>`
                   + `<button class="cl-save">SAVE</button></div>`
                   + `<div class="cl-bottlehint"></div>`;
         }
@@ -1478,16 +1485,24 @@ document.addEventListener('DOMContentLoaded', () => {
             const ref = keeperRun(c) || runs[runs.length - 1];
             html += `<button class="cl-hist">${clarifyHistOpen === full ? 'HIDE' : `${runs.length} MAKE${runs.length === 1 ? '' : 'S'} LOGGED`}</button>`;
             if (clarifyHistOpen === full) {
-                html += `<div class="cl-runs">` + [...runs].reverse().map(r => {
+                // Columns, so the eye can run down a figure instead of hunting
+                // for it in a stack of cards.
+                html += `<div class="cl-runs"><div class="cl-runhead">`
+                     + `<span>DATE</span><span>OUT</span><span>YIELD</span><span>BRIX</span><span></span></div>`
+                     + [...runs].reverse().map(r => {
                     const pc = Math.round(r.out / (r.in + (r.milk || 0)) * 100);
                     const isK = c.keeper === r.ts;
                     const diff = (r !== ref && ref.spec) ? snapDiff(ref.spec, r.spec || {}) : [];
+                    const under = [];
+                    if (r.acid > 0) under.push(`${r1(r.acid)} g citric`);
+                    if (r.note) under.push(r.note);
                     return `<div class="cl-run${isK ? ' keep' : ''}">`
-                         + `<div class="cl-runtop"><span>${new Date(r.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</span>`
-                         + `<span>${fmtMl(r.out)} · ${pc}%${r.brix ? ' · ' + r1(r.brix) + ' Bx' : ''}</span>`
-                         + `<button class="cl-star" data-ts="${r.ts}">${isK ? '★' : '☆'}</button></div>`
-                         + (r.note ? `<div class="cl-runnote">${r.note}</div>` : '')
-                         + (diff.length ? `<div class="cl-rundiff">${diff.join(' · ')}</div>` : '')
+                         + `<div class="cl-runtop">`
+                         + `<span>${new Date(r.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</span>`
+                         + `<span>${fmtMl(r.out)}</span><span>${pc}%</span><span>${r.brix ? r1(r.brix) : '\u2014'}</span>`
+                         + `<button class="cl-star" data-ts="${r.ts}">${isK ? '\u2605' : '\u2606'}</button></div>`
+                         + (under.length ? `<div class="cl-runnote">${under.join(' \u00b7 ')}</div>` : '')
+                         + (diff.length ? `<div class="cl-rundiff">${diff.join(' \u00b7 ')}</div>` : '')
                          + `</div>`;
                 }).join('') + `</div>`;
             }
@@ -1497,29 +1512,32 @@ document.addEventListener('DOMContentLoaded', () => {
         // --- after clarifying ---
         const abv = sectionAbv(full);
         const finalAbv = jar > 0 ? abv.pct * input / jar : 0;
-        const tBrix = c.targetBrix;
-        const sugarG = (tBrix && c.brix && tBrix > c.brix && out) ? out * (tBrix - c.brix) / 100 : 0;
-        const waterMl = (tBrix && c.brix && c.brix > tBrix && out) ? out * (c.brix / tBrix - 1) : 0;
-        const acidG = (c.targetAcid && c.targetAcid > c.nowAcid && out) ? out * (c.targetAcid - c.nowAcid) / 100 : 0;
 
         if (!editing) {
         html += `<div class="cl-sec">AFTER CLARIFYING</div>`
-              + `<div class="ir"><span>ABV</span><b class="cl-was">${r1(abv.pct)}%</b><b>→ ${r1(finalAbv)}%</b></div>`;
+              + `<div class="ir"><span>ABV</span><b class="cl-was">${r1(abv.pct)}%</b><b>\u2192 ${r1(finalAbv)}%</b></div>`;
         if (abv.missing.length) {
-            html += `<button class="cl-warn">${abv.missing.length === 1 ? 'This is' : 'These are'} on the category default, not the bottle — ${abv.missing.join(', ')}. Tap to set.</button>`;
+            html += `<button class="cl-warn">${abv.missing.length === 1 ? 'This is' : 'These are'} on the category default, not the bottle \u2014 ${abv.missing.join(', ')}. Tap to set.</button>`;
         }
-        html += `<div class="ir"><span>Brix, measured</span><b>${num('brix', c.brix ? r1(c.brix) : 'measure')}</b></div>`
-              + edit('brix', 'Brix measured', c.brix || '', 'Bx')
-              + `<div class="ir"><span>Want it at</span><b>${num('tbrix', tBrix ? r1(tBrix) : 'set')}</b></div>`
-              + edit('tbrix', 'Want it at', tBrix || c.brix || '', 'Bx')
-              + (sugarG > 0 ? `<div class="cl-fix">add ${Math.round(sugarG)} g sugar to ${fmtMl(out)}</div>` : '')
-              + (waterMl > 0 ? `<div class="cl-fix">already sweeter — ${Math.round(waterMl)} ml water brings it to ${r1(tBrix)}</div>` : '')
-              + `<div class="ir"><span>Acidity now</span><b>${num('nacid', c.nowAcid ? r1(c.nowAcid) + '%' : 'set')}</b></div>`
-              + edit('nacid', 'Acidity now', c.nowAcid || '', '%')
-              + `<div class="ir"><span>Want it at</span><b>${num('tacid', c.targetAcid ? r1(c.targetAcid) + '%' : 'set')}</b></div>`
-              + edit('tacid', 'Want it at', c.targetAcid || 0.9, '%')
-              + (acidG > 0 ? `<div class="cl-fix">add ${Math.round(acidG)} g citric to ${fmtMl(out)}</div>` : '')
-              + `<div class="cl-noteswrap"><textarea class="cl-notes" placeholder="How you make it, what to watch for…">${c.notes || ''}</textarea></div>`;
+        // Brix is measured, and the only thing worth measuring it against is the
+        // last one you made — an average across recipe versions compares a drink
+        // against one you no longer make.
+        const prev = [...(c.log || [])].reverse().find(r => r.brix > 0 && r.ts !== (lastRun(c) || {}).ts);
+        const shown = c.brix || (lastRun(c) || {}).brix || 0;
+        html += `<div class="cl-sec">BRIX</div>`
+              + `<div class="ir"><span>this batch</span><b>${num('brix', shown ? r1(shown) : 'measure')}</b></div>`
+              + edit('brix', 'Brix this batch', shown || '', 'Bx');
+        if (prev && prev.brix > 0) {
+            const d = shown - prev.brix;
+            html += `<div class="ir"><span>previously</span><b class="cl-was">${r1(prev.brix)}`
+                  + `<i class="cl-when">${new Date(prev.ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</i></b></div>`;
+            if (shown && Math.abs(d) >= 1) {
+                const back = d > 0 ? `${Math.round(out * (shown / prev.brix - 1))} ml water brings it back`
+                                   : `${Math.round(out * (prev.brix - shown) / 100)} g sugar brings it back`;
+                html += `<div class="cl-fix">${r1(Math.abs(d))} ${d > 0 ? 'above' : 'below'} last time \u2014 ${back}</div>`;
+            }
+        }
+        html += `<div class="cl-noteswrap"><textarea class="cl-notes" placeholder="How you make it, what to watch for\u2026">${c.notes || ''}</textarea></div>`;
         }
 
         body.innerHTML = html;
@@ -1559,9 +1577,6 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (k === 'out') patch = y ? { inputBase: v.base1, input: val / y.ratio / (1 + v.mr) } : null;
             else if (k === 'need') patch = (y && v.pour > 0) ? { inputBase: v.base1, input: (val * v.pour) / y.ratio / (1 + v.mr) } : null;
             else if (k === 'brix') patch = { brix: val > 0 ? val : 0 };
-            else if (k === 'tbrix') patch = { targetBrix: val };
-            else if (k === 'nacid') patch = val < 10 ? { nowAcid: val } : null;
-            else if (k === 'tacid') patch = val < 10 ? { targetAcid: val } : null;
             else if (/^s\d+$/.test(k)) {
                 // Changing the recipe itself, not this batch.
                 const row = specRows(full)[+k.slice(1)];
@@ -1626,7 +1641,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const g = (sel) => parseFloat((body.querySelector(sel) || {}).value) || 0;
             const run = {
                 ts: Date.now(), in: g('.cl-in'), milk: g('.cl-milk'), out: g('.cl-out'),
-                brix: g('.cl-lbrix'), note: (body.querySelector('.cl-lnote') || {}).value || '',
+                brix: g('.cl-lbrix'), acid: g('.cl-lacid'),
+                note: (body.querySelector('.cl-lnote') || {}).value || '',
                 spec: specSnapshot(full)
             };
             if (!(run.in > 0) || !(run.out > 0)) { body.querySelector('.cl-out')?.classList.add('bad'); return; }
