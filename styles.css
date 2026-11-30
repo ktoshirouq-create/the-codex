@@ -867,7 +867,6 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .urgent-dot { color: var(--overdue-red); font-size: 0.6rem; margin-right: 6px; }
 
 /* Shelf restock-location chip */
-.shelf-loc-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(200,169,126,0.3); color: var(--nodee-gold); border-radius: 5px; padding: 4px 5px; font-size: 0.55rem; font-weight: 900; cursor: pointer; flex-shrink: 0; width: 30px; text-align: center; }
 
 /* --- RESTOCK PICKER --- */
 .restock-picker { padding: 4px 0; }
@@ -1084,5 +1083,6 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .cl-specsave[disabled] { opacity: 0.35; }
 .cl-custom { width: 100%; margin-top: -2px; padding: 7px; background: none; border: none; color: var(--nodee-gold); font-family: inherit; font-size: 0.6rem; letter-spacing: 0.3px; cursor: pointer; opacity: 0.85; }
 .cl-lapsed { margin-top: 2px; text-align: center; font-size: 0.6rem; color: var(--text-muted); font-style: italic; }
-.shelf-loc-btn { opacity: 0.45; }
-.shelf-loc-btn.set { opacity: 1; border-color: rgba(200,169,126,0.45); color: var(--nodee-gold); }
+.shelf-abv-input.auto { border-color: rgba(224,163,62,0.55); color: #E0A33E; }
+.shelf-unchecked { width: 100%; margin: 10px 0 6px; padding: 10px; background: rgba(224,163,62,0.08); border: 1px solid rgba(224,163,62,0.35); border-radius: 9px; color: #e3c08a; font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.shelf-unchecked.on { background: rgba(200,169,126,0.1); border-color: rgba(200,169,126,0.45); color: var(--nodee-gold); }

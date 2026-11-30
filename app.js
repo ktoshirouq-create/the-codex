@@ -6,6 +6,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // and the app came up blank for anyone opening it for the first time.
     let settingsPushTimer = null;
 
+    // Categories that come in a bottle with a strength on the label. Up here
+    // with the other early state: the shelf renders long before the section
+    // this used to sit in, and a const read before its line kills the handler.
+    const BOTTLED_CATS = ['amber-glow', 'neon-cyan'];
+
     // --- BATCHING ENGINE RULES (THE BOUNCER) ---
     const BATCH_CONFIG = {
 
@@ -3359,6 +3364,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    let shelfOnlyUnchecked = false;
     window.renderShelf = function() {
         const list = document.getElementById('shelf-list');
         if (!list) return;
@@ -3372,7 +3378,24 @@ document.addEventListener('DOMContentLoaded', () => {
             list.innerHTML = '<p class="text-muted text-sm" style="margin-top:16px; padding:8px;">No ingredients yet. Add one above, or save a cocktail to auto-seed.</p>';
             return;
         }
-        entries.forEach(([name, data]) => {
+        // Anything still carrying the strength its category guessed at. Those
+        // numbers feed every ABV the app works out, so they are worth a sweep.
+        const unchecked = entries.filter(([, d]) => BOTTLED_CATS.includes(d.category) && d.abvAuto);
+        if (unchecked.length) {
+            const bar = document.createElement('button');
+            bar.className = 'shelf-unchecked' + (shelfOnlyUnchecked ? ' on' : '');
+            bar.innerText = shelfOnlyUnchecked
+                ? `SHOWING ${unchecked.length} UNCHECKED \u00b7 SHOW ALL`
+                : `${unchecked.length} STRENGTH${unchecked.length === 1 ? '' : 'S'} NEVER CHECKED \u00b7 REVIEW`;
+            bar.addEventListener('click', () => {
+                triggerHaptic('light');
+                shelfOnlyUnchecked = !shelfOnlyUnchecked;
+                renderShelf();
+            });
+            list.appendChild(bar);
+        } else if (shelfOnlyUnchecked) shelfOnlyUnchecked = false;
+
+        (shelfOnlyUnchecked ? unchecked : entries).forEach(([name, data]) => {
             const row = document.createElement('div');
             row.className = `shelf-row ${data.category}${data.inStock === false ? ' shelf-row-oos' : ''}`;
             const bottle = getIngBottleSize(name);
@@ -3382,10 +3405,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 <button class="row-more" aria-label="Actions for ${name}">⋯</button>
                 <span class="shelf-controls">
                     <button class="shelf-cat-btn ${data.category}" aria-label="Category for ${name}">${shelfCatLabels[data.category] || 'SPIRIT'}</button>
-                    <input type="number" class="shelf-abv-input" value="${data.abv || 0}" min="0" max="100" aria-label="ABV for ${name}">
+                    <input type="number" class="shelf-abv-input${(BOTTLED_CATS.includes(data.category) && data.abvAuto) ? ' auto' : ''}" value="${data.abv || 0}" min="0" max="100" aria-label="ABV for ${name}">
                     <span class="shelf-abv-suffix">%</span>
                     <button class="shelf-bottle-btn" aria-label="Bottle size for ${name}">${bottle}ml</button>
-                    <button class="shelf-loc-btn${data.loc ? ' set' : ''}" aria-label="Restock location for ${name}">${data.loc || locForCat(data.category)}</button>
                 </span>`;
             row.querySelector('.shelf-stock-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
@@ -3407,10 +3429,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 btn.className = `shelf-stock-btn ${nowIn ? 'in-stock' : 'oos'}`;
                 row.classList.toggle('shelf-row-oos', !nowIn);
             });
-            row.querySelector('.shelf-abv-input').addEventListener('change', e => {
-                shelfData[name].abv = parseFloat(e.target.value) || 0;
-                shelfData[name].abvAuto = false; saveShelf();
+            const abvIn = row.querySelector('.shelf-abv-input');
+            let abvTimer = null;
+            const commitAbv = (e) => {
+                const v = parseFloat(e.target.value);
+                if (!(v >= 0) || v > 100) return;
+                shelfData[name].abv = v;
+                shelfData[name].abvAuto = false;
+                e.target.classList.remove('auto');
+                saveShelf();
+            };
+            abvIn.addEventListener('input', (e) => {
+                clearTimeout(abvTimer);
+                abvTimer = setTimeout(() => commitAbv(e), 350);
             });
+            abvIn.addEventListener('change', commitAbv);
+            abvIn.addEventListener('blur', commitAbv);
             row.querySelector('.shelf-cat-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
                 const cur = shelfData[name].category;
@@ -3425,13 +3459,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.className = `shelf-row ${next}${shelfData[name].inStock === false ? ' shelf-row-oos' : ''}`;
             });
             // Where you fetch it from — set once, auto-fills the restock list after
-            row.querySelector('.shelf-loc-btn').addEventListener('click', e => {
-                e.stopPropagation(); triggerHaptic('light');
-                const next = (locFor(name) === 'K3') ? 'K2' : 'K3';
-                shelfData[name].loc = next;
-                saveShelf();
-                e.target.innerText = next;   // in place, no re-sort
-            });
             row.querySelector('.shelf-bottle-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
                 const btn = e.target;
@@ -4408,6 +4435,24 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // A sync landing mid-edit used to rebuild the shelf and throw away whatever
+    // was half-typed into it — the field was gone before blur fired, so the
+    // change event never ran. Data still lands immediately; only the redraw waits.
+    const isTyping = () => {
+        const a = document.activeElement;
+        return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
+    };
+    let pendingRedraw = null;
+    function redrawWhenFree(fn) {
+        if (!isTyping()) return fn();
+        pendingRedraw = fn;
+        const a = document.activeElement;
+        a.addEventListener('blur', () => {
+            const p = pendingRedraw; pendingRedraw = null;
+            if (p) setTimeout(p, 60);
+        }, { once: true });
+    }
+
     async function pullSettings() {
         const since = parseFloat(localStorage.getItem(SETTINGS_PULLTS_KEY)) || 0;
         try {
@@ -4442,11 +4487,14 @@ document.addEventListener('DOMContentLoaded', () => {
                     try { localStorage.setItem(lsKey, JSON.stringify(scopes[lsKey])); } catch {}
                 });
                 saveSettingsPushed(pushed);
-                if (typeof loadShelf === 'function') loadShelf();
-                if (typeof refreshShelfDatalist === 'function') refreshShelfDatalist();
-                if (typeof renderShelf === 'function') renderShelf();
-                if (typeof renderVault === 'function') renderVault();
-                if (typeof loadPreps === 'function') { loadPreps(); renderPreps(); }
+                redrawWhenFree(() => {
+                    if (typeof loadShelf === 'function') loadShelf();
+                    if (typeof refreshShelfDatalist === 'function') refreshShelfDatalist();
+                    if (typeof renderShelf === 'function') renderShelf();
+                    if (typeof renderVault === 'function') renderVault();
+                    if (typeof loadPreps === 'function') { loadPreps(); renderPreps(); }
+                    if (typeof renderClarify === 'function') renderClarify();
+                });
             }
             if (data.now) localStorage.setItem(SETTINGS_PULLTS_KEY, String(data.now));
         } catch (e) { console.error('Settings pull failed', e); }
@@ -4801,7 +4849,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
     }
     // Only things that COME in a bottle get a bottle count; in-house stuff shows ml.
-    const BOTTLED_CATS = ['amber-glow', 'neon-cyan'];
 
     // Renders the per-bottle recipe + shopping totals for a linked batch task.
     function buildBatchCard(wrap, rowEl, cat, taskIdx) {
