@@ -702,7 +702,7 @@ document.addEventListener('DOMContentLoaded', () => {
                           + `<div class="result-row vault-abv-row"><span class="ing-name">ABV</span><span class="ing-amount">`
                           + (open
                               ? `${r1(a.pct)}%<span class="vt-sub"> · before the ${a.topped[0].toLowerCase()}</span>`
-                              : `${r1(glass)}%<span class="vt-sub"> · ${r1(a.pct)}% built</span>`)
+                              : `${r1(glass)}%<span class="vt-sub"> · ${r1(a.pct)}% before ice</span>`)
                           + `</span></div>`;
                     const notes = [];
                     if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
