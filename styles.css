@@ -1074,3 +1074,11 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .cl-runnote { margin-top: 4px; font-size: 0.66rem; color: var(--text-muted); font-style: italic; }
 .cl-rundiff { margin-top: 4px; font-size: 0.62rem; color: #c8a97e; line-height: 1.45; }
 #clarify-list .pz-chip i { display: block; margin-top: 3px; font-style: normal; font-size: 0.52rem; font-weight: 700; letter-spacing: 0.4px; opacity: 0.65; }
+
+.cl-specedit { width: 100%; margin-top: 10px; padding: 10px; background: none; border: 1px solid rgba(255,255,255,0.08); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.54rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.cl-specedit:active { border-color: rgba(200,169,126,0.6); color: var(--nodee-gold); }
+.cl-from { display: block; margin-top: 2px; font-style: normal; font-size: 0.58rem; color: var(--text-muted); opacity: 0.8; }
+.cl-editfoot { display: flex; gap: 8px; margin-top: 14px; }
+.cl-speccancel { flex: 0 0 auto; padding: 11px 15px; background: none; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.cl-specsave { flex: 1; padding: 11px; background: rgba(200,169,126,0.18); border: 1px solid rgba(200,169,126,0.55); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.cl-specsave[disabled] { opacity: 0.35; }

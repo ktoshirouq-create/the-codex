@@ -1117,6 +1117,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const buildRows = (full) => (recipeVault[full] || [])
         .filter(r => !isDashCat(r.color) && !isToppedRow(r) && (r.amount || 0) > 0);
     const oneX = (full) => buildRows(full).reduce((a, r) => a + r.amount, 0);
+    // What the recipe actually says, milk included — the lines you would change.
+    const specRows = (full) => (recipeVault[full] || [])
+        .filter(r => (!isDashCat(r.color) || isClarifyRow(r)) && !isToppedRow(r) && (r.amount || 0) > 0);
 
     // If the spec pours milk, that is the ratio. Otherwise the house figure.
     function specMilkRatio(full) {
@@ -1203,6 +1206,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let clarifyEdit = null;       // which number is open for typing
     let clarifyLogOpen = null;    // which batch is logging a make
     let clarifyHistOpen = null;   // which batch has its history unfolded
+    let clarifySpecEdit = null;   // which batch has its recipe open for changing
+    const specPatch = new Map();  // ingredient name -> new amount, not yet saved
 
     function renderClarify() {
         const list = document.getElementById('clarify-list');
@@ -1285,26 +1290,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // --- how much are we making ---
-        html += `<div class="pz-chips">` + [1, 2, 3].map(m => {
+        const editing = clarifySpecEdit === full;
+        if (!editing) html += `<div class="pz-chips">` + [1, 2, 3].map(m => {
             const ml = base1 * m, o = y ? (ml * (1 + mr)) * y.ratio : 0;
             const d = drinksAt(o);
             return `<button class="pz-chip${(c.input === 0 && c.mult === m) ? ' on' : ''}" data-mult="${m}">`
                  + `${m}x${d ? `<i>${d} drinks</i>` : `<i>${fmtMl(ml)}</i>`}</button>`;
         }).join('') + `</div>`;
 
-        // --- the build, scaled ---
-        html += `<div class="cl-sec">THE BUILD</div>`;
-        buildRows(full).forEach((r, i) => {
-            html += `<div class="ir"><span>${r.name}</span><b>${num('b' + i, Math.round(r.amount * scale) + ' ml')}</b></div>`
-                  + edit('b' + i, r.name, Math.round(r.amount * scale), 'ml');
-        });
-        html += `<div class="ir"><span>Milk<span class="pz-dot"> · </span>${num('mr', Math.round(mr * 100) + '%')}</span><b>${num('milk', fmtMl(milk))}</b></div>`
-              + edit('milk', 'Milk', Math.round(milk), 'ml')
-              + edit('mr', 'Milk share', Math.round(mr * 100), '%')
-              + `<div class="ir tot"><span>INTO THE JAR</span><b>${num('input', fmtMl(jar))}</b></div>`
-              + edit('input', 'Into the jar', Math.round(jar), 'ml');
+        // --- the build: scaled for making, or as written for changing ---
+        if (editing) {
+            html += `<div class="cl-sec">THE RECIPE · AS WRITTEN</div>`;
+            specRows(full).forEach((r, i) => {
+                const amt = specPatch.has(r.name) ? specPatch.get(r.name) : r.amount;
+                const moved = specPatch.has(r.name) && specPatch.get(r.name) !== r.amount;
+                html += `<div class="ir"><span>${r.name}${moved ? `<i class="cl-from">was ${Math.round(r.amount)}</i>` : ''}</span>`
+                      + `<b>${num('s' + i, Math.round(amt) + ' ml')}</b></div>`
+                      + edit('s' + i, r.name, Math.round(amt), 'ml');
+            });
+            html += `<div class="cl-editfoot">`
+                  + `<button class="cl-speccancel">CANCEL</button>`
+                  + `<button class="cl-specsave"${specPatch.size ? '' : ' disabled'}>SAVE TO CODEX</button></div>`;
+        } else {
+            html += `<div class="cl-sec">THE BUILD</div>`;
+            buildRows(full).forEach((r, i) => {
+                html += `<div class="ir"><span>${r.name}</span><b>${num('b' + i, Math.round(r.amount * scale) + ' ml')}</b></div>`
+                      + edit('b' + i, r.name, Math.round(r.amount * scale), 'ml');
+            });
+            html += `<div class="ir"><span>Milk<span class="pz-dot"> · </span>${num('mr', Math.round(mr * 100) + '%')}</span><b>${num('milk', fmtMl(milk))}</b></div>`
+                  + edit('milk', 'Milk', Math.round(milk), 'ml')
+                  + edit('mr', 'Milk share', Math.round(mr * 100), '%')
+                  + `<div class="ir tot"><span>INTO THE JAR</span><b>${num('input', fmtMl(jar))}</b></div>`
+                  + edit('input', 'Into the jar', Math.round(jar), 'ml')
+                  + `<button class="cl-specedit">EDIT THE RECIPE</button>`;
+        }
 
         // --- what comes back, only once it has been measured ---
+        if (!editing) {
         html += `<div class="cl-sec">WHAT YOU GET BACK</div>`;
         if (y) {
             html += `<div class="ir tot"><span>${Math.round(y.ratio * 100)}% OVER ${y.runs} MAKE${y.runs === 1 ? '' : 'S'}</span>`
@@ -1320,6 +1342,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         html += `<button class="cl-log">${clarifyLogOpen === full ? 'CANCEL' : 'LOG WHAT YOU GOT'}</button>`;
+        /* log + history live inside the "not editing" branch above */
         if (clarifyLogOpen === full) {
             html += `<div class="cl-logform">`
                   + `<label>In<input type="number" inputmode="decimal" class="cl-in" value="${Math.round(input)}"></label>`
@@ -1354,6 +1377,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        }
         // --- after clarifying ---
         const abv = sectionAbv(full);
         const finalAbv = jar > 0 ? abv.pct * input / jar : 0;
@@ -1362,6 +1386,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const waterMl = (tBrix && c.brix && c.brix > tBrix && out) ? out * (c.brix / tBrix - 1) : 0;
         const acidG = (c.targetAcid && c.targetAcid > c.nowAcid && out) ? out * (c.targetAcid - c.nowAcid) / 100 : 0;
 
+        if (!editing) {
         html += `<div class="cl-sec">AFTER CLARIFYING</div>`
               + `<div class="ir"><span>ABV</span><b class="cl-was">${r1(abv.pct)}%</b><b>→ ${r1(finalAbv)}%</b></div>`;
         if (abv.missing.length) {
@@ -1379,6 +1404,7 @@ document.addEventListener('DOMContentLoaded', () => {
               + edit('tacid', 'Want it at', c.targetAcid || 0.9, '%')
               + (acidG > 0 ? `<div class="cl-fix">add ${Math.round(acidG)} g citric to ${fmtMl(out)}</div>` : '')
               + `<div class="cl-noteswrap"><textarea class="cl-notes" placeholder="How you make it, what to watch for…">${c.notes || ''}</textarea></div>`;
+        }
 
         body.innerHTML = html;
         bindClarifyBody(body, full, c, y, { base1, mr, input, milk, jar, out, pour, scale });
@@ -1415,6 +1441,14 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (k === 'tbrix') patch = { targetBrix: val };
             else if (k === 'nacid') patch = val < 10 ? { nowAcid: val } : null;
             else if (k === 'tacid') patch = val < 10 ? { targetAcid: val } : null;
+            else if (/^s\d+$/.test(k)) {
+                // Changing the recipe itself, not this batch.
+                const row = specRows(full)[+k.slice(1)];
+                if (!row) return bad();
+                specPatch.set(row.name, val);
+                clarifyEdit = null;
+                return renderClarify();
+            }
             else if (/^b\d+$/.test(k)) {
                 // Scale the whole build to whatever you actually have of this one.
                 const row = buildRows(full)[+k.slice(1)];
@@ -1434,7 +1468,23 @@ document.addEventListener('DOMContentLoaded', () => {
             ni.focus(); try { ni.select(); } catch {}
         }
 
-        body.querySelector('.cl-log').addEventListener('click', () => {
+        body.querySelector('.cl-specedit')?.addEventListener('click', () => {
+            triggerHaptic('light');
+            clarifySpecEdit = full; specPatch.clear(); clarifyEdit = null;
+            renderClarify();
+        });
+        body.querySelector('.cl-speccancel')?.addEventListener('click', () => {
+            triggerHaptic('light');
+            clarifySpecEdit = null; specPatch.clear(); clarifyEdit = null;
+            renderClarify();
+        });
+        body.querySelector('.cl-specsave')?.addEventListener('click', () => {
+            if (!specPatch.size) return;
+            triggerHaptic('heavy');
+            saveBenchSpec(full);
+        });
+
+        body.querySelector('.cl-log')?.addEventListener('click', () => {
             triggerHaptic('light');
             clarifyLogOpen = clarifyLogOpen === full ? null : full;
             clarifyEdit = null; renderClarify();
@@ -1497,7 +1547,24 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
         const nt = body.querySelector('.cl-notes');
-        nt.addEventListener('blur', () => setClarify(full, { notes: nt.value }));
+        nt?.addEventListener('blur', () => setClarify(full, { notes: nt.value }));
+    }
+
+    // Edits made at the bench go through the builder's own state and the one
+    // save path, so a recipe changed here is a recipe changed everywhere.
+    async function saveBenchSpec(full) {
+        const [drink, label] = splitFull(full);
+        if (typeof window.editSpec !== 'function') return;
+        window.editSpec(drink);
+        const sec = (builderState.sections || []).find(x => clarifyKey(x.name) === clarifyKey(label));
+        if (!sec) { showToast('Could not find that section to save'); return; }
+        sec.ingredients.forEach(ing => {
+            if (specPatch.has(ing.name)) ing.amount = specPatch.get(ing.name);
+        });
+        specPatch.clear();
+        clarifySpecEdit = null;
+        renderClarify();              // leave edit mode now, not when the sheet replies
+        await saveSpecFromBuilder();
     }
 
     // Strength of the liquid going in, and an honest list of what it could not
@@ -2433,101 +2500,105 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const saveSpecBtn = document.getElementById('save-spec-btn');
-    if (saveSpecBtn) {
-        saveSpecBtn.addEventListener('click', async () => {
-            triggerHaptic('heavy');
-            const name = capitalize(document.getElementById('builder-name').value.trim());
-            if (!name) {
-                openAlertModal({ title: 'NAME REQUIRED', message: 'Add a cocktail name before saving.' });
-                return;
-            }
-            const payload = [];
-            // Standalone batch: everything lands under "Batch — <name>"
-            if (builderKind === 'batch') {
-                const fullName = `${STANDALONE_OWNER} — ${name}`;
-                const mainSec = builderState.sections.find(s => s.name === 'MAIN') || builderState.sections[0];
-                (mainSec ? mainSec.ingredients : []).forEach(ing => {
-                    // Static rows (dash / squeeze / top) are counted, not measured —
-                    // they can sit at 0 and must NOT be silently dropped on save.
-                    const isStatic = isDashCat(ing.cat);
-                    if (!ing.name.trim()) return;
-                    if (!isStatic && !ing.amount) return;
-                    payload.push({
-                        cocktailName: fullName,
-                        ingredientName: capitalize(ing.name.trim()),
-                        amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
-                        bottleSize: 0,
-                        categoryTag: ing.cat,
-                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
-                    });
-                });
-                setBatchMode(fullName, 'bottle');
-                setBatchSize(fullName, standaloneBottleML || 700);
-                if (payload.length === 0) {
-                    openAlertModal({ title: 'NO INGREDIENTS', message: 'Add at least one ingredient with name and amount.' });
-                    return;
-                }
-                showLoader("SAVING BATCH…");
-                try {
-                    const toDelete = editingCocktailName ? [editingCocktailName] : [fullName];
-                    for (const n of toDelete) {
-                        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'delete', cocktailName: n }) });
-                    }
-                    await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
-                    resetBuilder();
-                    await loadVault();
-                } catch (e) {
-                    hideLoader();
-                    openAlertModal({ title: 'SAVE FAILED', message: 'Something went wrong. Please try again.' });
-                }
-                return;
-            }
-            builderState.sections.forEach(sec => {
-                const sectionName = sec.name === 'MAIN' ? name : `${name} — ${sec.name}`;
-                // Remember the bottle size entered in the builder header
-                if (sec.name !== 'MAIN' && sec.yieldML) setBatchYield(sectionName, sec.yieldML);
-                if (sec.name !== 'MAIN' && sec.bottleML) {
-                    setBatchSize(sectionName, sec.bottleML);
-                    setBatchMode(sectionName, getBatchMode(sectionName) || 'drink');
-                }
-                sec.ingredients.forEach(ing => {
-                    // Static rows (dash / squeeze / top) are counted, not measured —
-                    // they can sit at 0 and must NOT be silently dropped on save.
-                    const isStatic = isDashCat(ing.cat);
-                    if (!ing.name.trim()) return;
-                    if (!isStatic && !ing.amount) return;
-                    payload.push({
-                        cocktailName: sectionName,
-                        ingredientName: capitalize(ing.name.trim()),
-                        amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
-                        bottleSize: 0,
-                        categoryTag: ing.cat,
-                        unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
-                    });
+    // One place writes a spec, whoever asked for it — the builder's own button
+    // or the clarification bench. Two write paths to a sheet is how specs rot.
+    async function saveSpecFromBuilder() {
+        triggerHaptic('heavy');
+        const name = capitalize(document.getElementById('builder-name').value.trim());
+        if (!name) {
+            openAlertModal({ title: 'NAME REQUIRED', message: 'Add a cocktail name before saving.' });
+            return;
+        }
+        const payload = [];
+        // Standalone batch: everything lands under "Batch — <name>"
+        if (builderKind === 'batch') {
+            const fullName = `${STANDALONE_OWNER} — ${name}`;
+            const mainSec = builderState.sections.find(s => s.name === 'MAIN') || builderState.sections[0];
+            (mainSec ? mainSec.ingredients : []).forEach(ing => {
+                // Static rows (dash / squeeze / top) are counted, not measured —
+                // they can sit at 0 and must NOT be silently dropped on save.
+                const isStatic = isDashCat(ing.cat);
+                if (!ing.name.trim()) return;
+                if (!isStatic && !ing.amount) return;
+                payload.push({
+                    cocktailName: fullName,
+                    ingredientName: capitalize(ing.name.trim()),
+                    amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
+                    bottleSize: 0,
+                    categoryTag: ing.cat,
+                    unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
                 });
             });
+            setBatchMode(fullName, 'bottle');
+            setBatchSize(fullName, standaloneBottleML || 700);
             if (payload.length === 0) {
                 openAlertModal({ title: 'NO INGREDIENTS', message: 'Add at least one ingredient with name and amount.' });
                 return;
             }
-            showLoader("SAVING SPEC…");
+            showLoader("SAVING BATCH…");
             try {
-                if (editingCocktailName) {
-                    const toDelete = [editingCocktailName, ...Object.keys(recipeVault).filter(n => n.startsWith(editingCocktailName + ' — '))];
-                    for (const n of toDelete) {
-                        await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'delete', cocktailName: n }) });
-                    }
+                const toDelete = editingCocktailName ? [editingCocktailName] : [fullName];
+                for (const n of toDelete) {
+                    await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'delete', cocktailName: n }) });
                 }
                 await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
                 resetBuilder();
                 await loadVault();
-                showToast(`Saved "${name}"`);
             } catch (e) {
                 hideLoader();
                 openAlertModal({ title: 'SAVE FAILED', message: 'Something went wrong. Please try again.' });
             }
+            return;
+        }
+        builderState.sections.forEach(sec => {
+            const sectionName = sec.name === 'MAIN' ? name : `${name} — ${sec.name}`;
+            // Remember the bottle size entered in the builder header
+            if (sec.name !== 'MAIN' && sec.yieldML) setBatchYield(sectionName, sec.yieldML);
+            if (sec.name !== 'MAIN' && sec.bottleML) {
+                setBatchSize(sectionName, sec.bottleML);
+                setBatchMode(sectionName, getBatchMode(sectionName) || 'drink');
+            }
+            sec.ingredients.forEach(ing => {
+                // Static rows (dash / squeeze / top) are counted, not measured —
+                // they can sit at 0 and must NOT be silently dropped on save.
+                const isStatic = isDashCat(ing.cat);
+                if (!ing.name.trim()) return;
+                if (!isStatic && !ing.amount) return;
+                payload.push({
+                    cocktailName: sectionName,
+                    ingredientName: capitalize(ing.name.trim()),
+                    amount: isStatic ? (parseFloat(ing.amount) || 1) : parseFloat(ing.amount),
+                    bottleSize: 0,
+                    categoryTag: ing.cat,
+                    unit: isDashCat(ing.cat) ? (ing.unit || 'dash') : (isTopCat(ing.cat) ? (ing.unit || 'top') : '')
+                });
+            });
         });
+        if (payload.length === 0) {
+            openAlertModal({ title: 'NO INGREDIENTS', message: 'Add at least one ingredient with name and amount.' });
+            return;
+        }
+        showLoader("SAVING SPEC…");
+        try {
+            if (editingCocktailName) {
+                const toDelete = [editingCocktailName, ...Object.keys(recipeVault).filter(n => n.startsWith(editingCocktailName + ' — '))];
+                for (const n of toDelete) {
+                    await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'delete', cocktailName: n }) });
+                }
+            }
+            await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+            resetBuilder();
+            await loadVault();
+            showToast(`Saved "${name}"`);
+        } catch (e) {
+            hideLoader();
+            openAlertModal({ title: 'SAVE FAILED', message: 'Something went wrong. Please try again.' });
+        }
+    }
+
+    const saveSpecBtn = document.getElementById('save-spec-btn');
+    if (saveSpecBtn) {
+        saveSpecBtn.addEventListener('click', saveSpecFromBuilder);
     }
 
 
