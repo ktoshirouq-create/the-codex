@@ -1098,3 +1098,12 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 .paste-abv-foot { display: flex; gap: 8px; margin-top: 14px; }
 .paste-abv-cancel { flex: 0 0 auto; padding: 11px 16px; background: none; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
 .paste-abv-apply { flex: 1; padding: 11px; background: rgba(200,169,126,0.18); border: 1px solid rgba(200,169,126,0.55); border-radius: 9px; color: var(--nodee-gold); font-family: inherit; font-size: 0.56rem; font-weight: 900; letter-spacing: 1.1px; cursor: pointer; }
+.vault-abv-row .ing-name { display: flex; align-items: center; gap: 8px; }
+.abv-method { padding: 3px 7px; background: rgba(255,255,255,0.05); border: 1px solid rgba(200,169,126,0.3); border-radius: 5px; color: var(--nodee-gold); font-family: inherit; font-size: 0.5rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
+.abv-method:active { background: rgba(200,169,126,0.18); }
+.vault-abv-note { padding: 2px 2px 6px; text-align: right; font-size: 0.58rem; line-height: 1.4; color: #d99aa6; opacity: 0.85; }
+.builder-method-row { display: flex; gap: 6px; margin-bottom: 18px; }
+.builder-method-row:empty { display: none; }
+.builder-method { flex: 1; padding: 9px 2px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: var(--text-muted); font-family: inherit; font-size: 0.52rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
+.builder-method.on { background: rgba(200,169,126,0.16); border-color: rgba(200,169,126,0.55); color: var(--nodee-gold); }
+.vault-method-row .ing-amount { display: flex; justify-content: flex-end; }

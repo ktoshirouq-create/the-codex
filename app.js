@@ -603,6 +603,66 @@ document.addEventListener('DOMContentLoaded', () => {
         return n.toFixed(1).replace(/\.0$/, '');
     }
 
+    // ============ WHAT IT POURS AT ============
+    // The build strength is not what you hand over. Ice adds water, and how much
+    // depends on how it was made — so the headline figure is the glass, and the
+    // build sits behind it. Weigh a drink before and after one day and you can
+    // replace these with your own numbers.
+    const METHOD_KEY = 'codex_method_v1';
+    const METHODS = [
+        { id: 'shaken',  label: 'SHAKEN',  dilution: 0.25 },
+        { id: 'stirred', label: 'STIRRED', dilution: 0.20 },
+        { id: 'built',   label: 'BUILT',   dilution: 0.15 },
+        { id: 'neat',    label: 'NEAT',    dilution: 0    }
+    ];
+    const readMethods = () => { try { return JSON.parse(localStorage.getItem(METHOD_KEY) || '{}') || {}; } catch { return {}; } };
+    const methodOf = (drink) => METHODS.find(m => m.id === readMethods()[String(drink).toLowerCase()]) || METHODS[0];
+    function setMethod(drink, id) {
+        const all = readMethods();
+        all[String(drink).toLowerCase()] = id;
+        try { localStorage.setItem(METHOD_KEY, JSON.stringify(all)); } catch {}
+        if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
+    }
+
+    const normName = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    // A clarified batch pours weaker than its build: the milk is in the bottle.
+    function batchPourAbv(full) {
+        const base = sectionAbv(full);
+        const rows = recipeVault[full] || [];
+        const milk = rows.filter(isClarifyRow).reduce((a, r) => a + (r.amount || 0), 0);
+        const vol = rows.filter(r => !isDashCat(r.color) && !isToppedRow(r)).reduce((a, r) => a + (r.amount || 0), 0);
+        const pct = (milk > 0 && vol > 0) ? base.pct * vol / (vol + milk) : base.pct;
+        return { pct, missing: base.missing };
+    }
+
+    // Strength of one drink, following any batch line through to its own recipe.
+    function specAbv(cocktail) {
+        const rows = recipeVault[cocktail] || [];
+        const sections = Object.keys(recipeVault).filter(k => k.startsWith(cocktail + ' \u2014 '));
+        let vol = 0, alc = 0;
+        const missing = [], topped = [];
+        rows.forEach(r => {
+            if (isToppedRow(r)) { topped.push(r.name); return; }
+            const amt = r.amount || 0;
+            if (!amt || isDashCat(r.color)) return;
+            const sec = sections.find(k => normName(r.name).includes(normName(k.split(' \u2014 ').pop())));
+            let abv;
+            if (sec) {
+                const sub = batchPourAbv(sec);
+                abv = sub.pct;
+                sub.missing.forEach(m => missing.push(m));
+            } else {
+                const sh = shelfData && shelfData[r.name];
+                const known = sh && typeof sh.abv === 'number' ? sh.abv : null;
+                abv = known != null ? known : (shelfDefaultAbvs[r.color] || 0);
+                if (BOTTLED_CATS.includes(r.color) && (!(abv > 0) || (sh && sh.abvAuto))) missing.push(r.name);
+            }
+            vol += amt; alc += amt * abv;
+        });
+        return { pct: vol > 0 ? alc / vol : 0, vol, missing: [...new Set(missing)], topped };
+    }
+
     function renderVaultContent(container, cocktail, subBatches, round) {
         container.innerHTML = '';
         const mainIngs = (vaultFilter === 'mocktails' || vaultFilter === 'u21') ? [] : (recipeVault[cocktail] || []);
@@ -630,8 +690,37 @@ document.addEventListener('DOMContentLoaded', () => {
             if (mainTotal > 0) {
                 const perDrink = round > 0 ? mainTotal / round : mainTotal;
                 html += `<div class="result-row vault-total-row"><span class="ing-name">TOTAL</span><span class="ing-amount">${formatAmount(mainTotal)}ml<span class="vt-sub"> · ${formatAmount(perDrink)}ml each</span></span></div>`;
+                const a = specAbv(cocktail);
+                if (a.pct > 0) {
+                    const m = methodOf(cocktail);
+                    // A drink that gets topped has no knowable strength from the
+                    // spec alone — quoting one would be worse than quoting none.
+                    const open = a.topped.length > 0;
+                    const glass = a.pct / (1 + m.dilution);
+                    html += `<div class="result-row vault-method-row"><span class="ing-name">METHOD</span>`
+                          + `<span class="ing-amount"><button class="abv-method" data-drink="${cocktail}">${m.label}</button></span></div>`
+                          + `<div class="result-row vault-abv-row"><span class="ing-name">ABV</span><span class="ing-amount">`
+                          + (open
+                              ? `${r1(a.pct)}%<span class="vt-sub"> · before the ${a.topped[0].toLowerCase()}</span>`
+                              : `${r1(glass)}%<span class="vt-sub"> · ${r1(a.pct)}% built</span>`)
+                          + `</span></div>`;
+                    const notes = [];
+                    if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
+                    if (a.missing.length) notes.push(`${a.missing.join(', ')} on a guessed strength`);
+                    if (notes.length) html += `<div class="vault-abv-note">${notes.join(' \u00b7 ')}</div>`;
+                }
             }
             mainSection.innerHTML = html;
+            mainSection.querySelector('.abv-method')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                const drink = e.target.getAttribute('data-drink');
+                openSelectModal('HOW IS IT MADE', METHODS.map(m => ({
+                    label: `${m.label}${m.dilution ? `   +${Math.round(m.dilution * 100)}% water` : '   no ice'}`
+                         + (methodOf(drink).id === m.id ? '   \u2713' : ''),
+                    value: m.id
+                })), (id) => { setMethod(drink, id); renderVault(); });
+            });
             container.appendChild(mainSection);
         }
 
@@ -2088,7 +2177,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const isTopped = (ing) => ing && isTopCat(ing.cat) && (ing.unit || 'top') === 'top';
     const isToppedRow = (row) => row && isTopCat(row.color) && (row.unit || 'top') === 'top';
 
+    // How a drink is made belongs on the spec, not only in the strength sum —
+    // it is the first thing anyone reads off a recipe.
+    function renderBuilderMethod() {
+        const row = document.getElementById('builder-method-row');
+        if (!row) return;
+        const name = (document.getElementById('builder-name') || {}).value || '';
+        if (builderKind === 'batch' || !name.trim()) { row.innerHTML = ''; return; }
+        const cur = methodOf(name.trim()).id;
+        row.innerHTML = METHODS.map(m =>
+            `<button class="builder-method${m.id === cur ? ' on' : ''}" data-m="${m.id}">${m.label}</button>`).join('');
+        row.querySelectorAll('.builder-method').forEach(b => b.addEventListener('click', () => {
+            triggerHaptic('light');
+            setMethod(name.trim(), b.getAttribute('data-m'));
+            renderBuilderMethod();
+        }));
+    }
+
     function renderBuilder() {
+        renderBuilderMethod();
         const container = document.getElementById('builder-sections');
         if (!container) return;
         container.innerHTML = '';
@@ -3396,6 +3503,11 @@ document.addEventListener('DOMContentLoaded', () => {
         return { hit, miss };
     }
 
+    // The chips key off the name, so they appear as soon as there is one.
+    document.getElementById('builder-name')?.addEventListener('input', () => {
+        if (typeof renderBuilderMethod === 'function') renderBuilderMethod();
+    });
+
     (function wirePasteStrengths() {
         const sheet = document.getElementById('paste-abv-sheet');
         if (!sheet) return;
@@ -4429,7 +4541,8 @@ document.addEventListener('DOMContentLoaded', () => {
         ['shelf',       'codex_shelf_v1'],
         ['preps',       'codex_preps_v1'],
         ['hidden',      'codex_hidden_v1'],
-        ['clarify',     'codex_clarify_v1']
+        ['clarify',     'codex_clarify_v1'],
+        ['method',      'codex_method_v1']
     ];
     const SETTINGS_PUSHED_KEY = 'codex_settings_pushed_v1';   // "scope:entry" -> {sig, ts}
 
