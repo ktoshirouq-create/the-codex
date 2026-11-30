@@ -1093,6 +1093,7 @@ document.addEventListener('DOMContentLoaded', () => {
             name,
             mult:       d.mult > 0 ? d.mult : 1,
             input:      d.input > 0 ? d.input : 0,
+            inputBase:  d.inputBase > 0 ? d.inputBase : 0,
             milkRatio:  d.milkRatio > 0 ? d.milkRatio : 0,
             pour:       d.pour > 0 ? d.pour : 0,
             brix:       d.brix > 0 ? d.brix : 0,
@@ -1265,7 +1266,14 @@ document.addEventListener('DOMContentLoaded', () => {
         body.className = 'pz-body';
         const base1 = oneX(full);
         const mr = milkRatioFor(c, full);
-        const input = c.input > 0 ? c.input : base1 * c.mult;
+        // A custom amount belongs to the recipe it was set against. Once the
+        // recipe moves, scaling the new one down to an old total is nonsense —
+        // so it lapses and the size chips take over again.
+        // No stamp means it was saved before this rule existed, and there is no
+        // way to tell which recipe it belonged to — so it lapses too.
+        const stale = c.input > 0 && (!(c.inputBase > 0) || Math.abs(c.inputBase - base1) > 0.5);
+        const custom = c.input > 0 && !stale;
+        const input = custom ? c.input : base1 * c.mult;
         const milk = input * mr;
         const jar = input + milk;
         const out = y ? jar * y.ratio : 0;
@@ -1294,9 +1302,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!editing) html += `<div class="pz-chips">` + [1, 2, 3].map(m => {
             const ml = base1 * m, o = y ? (ml * (1 + mr)) * y.ratio : 0;
             const d = drinksAt(o);
-            return `<button class="pz-chip${(c.input === 0 && c.mult === m) ? ' on' : ''}" data-mult="${m}">`
+            return `<button class="pz-chip${(!custom && c.mult === m) ? ' on' : ''}" data-mult="${m}">`
                  + `${m}x${d ? `<i>${d} drinks</i>` : `<i>${fmtMl(ml)}</i>`}</button>`;
-        }).join('') + `</div>`;
+        }).join('') + `</div>`
+              + (custom ? `<button class="cl-custom">custom \u00b7 ${fmtMl(input)} of build \u2014 tap a size to reset</button>` : '')
+              + (stale ? `<div class="cl-lapsed">recipe changed, so the custom amount lapsed</div>` : '');
 
         // --- the build: scaled for making, or as written for changing ---
         if (editing) {
@@ -1412,10 +1422,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function bindClarifyBody(body, full, c, y, v) {
+        body.querySelector('.cl-custom')?.addEventListener('click', () => {
+            triggerHaptic('light');
+            setClarify(full, { input: 0, inputBase: 0 });
+            renderClarify();
+        });
         body.querySelectorAll('.pz-chip[data-mult]').forEach(ch => ch.addEventListener('click', () => {
             triggerHaptic('light');
             clarifyEdit = null;
-            setClarify(full, { mult: parseFloat(ch.getAttribute('data-mult')), input: 0 });
+            setClarify(full, { mult: parseFloat(ch.getAttribute('data-mult')), input: 0, inputBase: 0 });
             renderClarify();
         }));
         body.querySelectorAll('.pz-num').forEach(b => b.addEventListener('click', () => {
@@ -1434,9 +1449,9 @@ document.addEventListener('DOMContentLoaded', () => {
             let patch = null;
             if (k === 'mr') patch = val < 100 ? { milkRatio: val / 100 } : null;
             else if (k === 'milk') patch = v.input > 0 ? { milkRatio: val / v.input } : null;
-            else if (k === 'input') patch = { input: val / (1 + v.mr) };
-            else if (k === 'out') patch = y ? { input: val / y.ratio / (1 + v.mr) } : null;
-            else if (k === 'need') patch = (y && v.pour > 0) ? { input: (val * v.pour) / y.ratio / (1 + v.mr) } : null;
+            else if (k === 'input') patch = { inputBase: v.base1, input: val / (1 + v.mr) };
+            else if (k === 'out') patch = y ? { inputBase: v.base1, input: val / y.ratio / (1 + v.mr) } : null;
+            else if (k === 'need') patch = (y && v.pour > 0) ? { inputBase: v.base1, input: (val * v.pour) / y.ratio / (1 + v.mr) } : null;
             else if (k === 'brix') patch = { brix: val > 0 ? val : 0 };
             else if (k === 'tbrix') patch = { targetBrix: val };
             else if (k === 'nacid') patch = val < 10 ? { nowAcid: val } : null;
@@ -1452,7 +1467,7 @@ document.addEventListener('DOMContentLoaded', () => {
             else if (/^b\d+$/.test(k)) {
                 // Scale the whole build to whatever you actually have of this one.
                 const row = buildRows(full)[+k.slice(1)];
-                patch = (row && row.amount > 0) ? { input: v.base1 * (val / row.amount) } : null;
+                patch = (row && row.amount > 0) ? { inputBase: v.base1, input: v.base1 * (val / row.amount) } : null;
             }
             if (!patch) return bad();
             triggerHaptic('light');
@@ -1511,7 +1526,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!(run.in > 0) || !(run.out > 0)) { body.querySelector('.cl-out')?.classList.add('bad'); return; }
             triggerHaptic('heavy');
             const log = [...(c.log || []), run].slice(-CLARIFY_LOG_MAX);
-            const patch = { log, input: run.in };
+            const patch = { log, input: run.in, inputBase: oneX(full) };
             if (run.brix > 0) patch.brix = run.brix;
             setClarify(full, patch);
             setBatchYield(full, Math.round(run.out));
