@@ -10,6 +10,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // with the other early state: the shelf renders long before the section
     // this used to sit in, and a const read before its line kills the handler.
     const BOTTLED_CATS = ['amber-glow', 'neon-cyan'];
+    const DRINK_TYPES = ['signature', 'twist', 'classic'];
+    const DRINK_TYPE_LABELS = { signature: 'SIGNATURE', twist: 'CLASSICS WITH TWISTS', classic: 'CLASSICS' };
     const FIZZ_BOTTLE_ML = 200;      // house standard bottle for soda and mixers
     let shelfData = {};              // read by getIngBottleSize during the first render
 
@@ -878,8 +880,8 @@ document.addEventListener('DOMContentLoaded', () => {
                  // a batch whose drink is off the menu goes with it
                  .filter(s => !isHiddenSpec(s.slice(0, s.lastIndexOf(' — '))))
                  .filter(matchesQuery);
-        // Standalone batches aren't used in practice — keep them out of the list
-        standalones = [];
+        // These used to be dropped on the floor here, which hid every standalone
+        // batch everywhere and left the BATCHES chip permanently empty.
         const toRender = [...mains, ...orphans, ...standalones];
 
         // Order: Twists → Signature → Classics → Batches, alphabetical inside each
@@ -2378,7 +2380,26 @@ document.addEventListener('DOMContentLoaded', () => {
         }));
     }
 
+    // Which shelf a drink belongs on, set where you write the drink rather than
+    // found later in a menu. Same shape as the method row below it.
+    function renderBuilderType() {
+        const row = document.getElementById('builder-type-row');
+        if (!row) return;
+        const name = (document.getElementById('builder-name') || {}).value || '';
+        if (builderKind === 'batch' || !name.trim()) { row.innerHTML = ''; return; }
+        const cur = getDrinkType(name.trim());
+        const short = { signature: 'SIGNATURE', twist: 'TWIST', classic: 'CLASSIC' };
+        row.innerHTML = DRINK_TYPES.map(t =>
+            `<button class="builder-method${t === cur ? ' on' : ''}" data-t="${t}">${short[t]}</button>`).join('');
+        row.querySelectorAll('.builder-method').forEach(b => b.addEventListener('click', () => {
+            triggerHaptic('light');
+            setDrinkType(name.trim(), b.getAttribute('data-t'));
+            renderBuilderType();
+        }));
+    }
+
     function renderBuilder() {
+        renderBuilderType();
         renderBuilderMethod();
         const container = document.getElementById('builder-sections');
         if (!container) return;
@@ -3438,10 +3459,14 @@ document.addEventListener('DOMContentLoaded', () => {
         addBatchBtn.addEventListener('click', () => {
             triggerHaptic('light');
             if (batchBuilderState) { closeBatchBuilder(); return; }
-            // Offer existing standalone batches before building a new one
+            // Offer anything you could already pour from — this spec's own batch
+            // sections first, then standalone batches — before building a new one.
+            const inSpec = builderState.sections
+                .filter(s => s.name !== 'MAIN' && isBatchSection(s.name))
+                .map(s => ({ label: s.name, value: '__sec__' + s.name }));
             const shared = Object.keys(recipeVault || {}).filter(isStandaloneName);
-            if (shared.length) {
-                const opts = shared.map(n => ({ label: standaloneLabel(n), value: n }));
+            if (shared.length || inSpec.length) {
+                const opts = [...inSpec, ...shared.map(n => ({ label: standaloneLabel(n), value: n }))];
                 opts.push({ label: '＋ Build a new batch…', value: '__new__' });
                 openSelectModal('ADD BATCH', opts, (val, label) => {
                     if (val === '__new__') { openBatchBuilder(); return; }
@@ -3451,10 +3476,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             { label: '30 ml', value: 30 }, { label: '40 ml', value: 40 },
                             { label: '50 ml', value: 50 }, { label: '60 ml', value: 60 },
                             { label: '70 ml', value: 70 }
-                        ], (ml) => addSharedBatchRef(val, parseFloat(ml)), {
+                        ], (ml) => addBatchRef(val, parseFloat(ml)), {
                             placeholder: 'Custom pour in ml…',
                             btnLabel: 'ADD',
-                            onSubmit: (v) => { const ml = parseFloat(v); if (ml > 0) addSharedBatchRef(val, ml); }
+                            onSubmit: (v) => { const ml = parseFloat(v); if (ml > 0) addBatchRef(val, ml); }
                         });
                     }, 350);
                 });
@@ -3462,6 +3487,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 openBatchBuilder();
             }
         });
+    }
+
+    // A pour from one of this spec's own batch sections — the section holds the
+    // recipe, MAIN just says how much of it goes in the glass.
+    function addBatchRef(val, ml) {
+        if (String(val).startsWith('__sec__')) {
+            const secName = String(val).slice(7);
+            const mainSec = builderState.sections.find(s => s.name === 'MAIN');
+            if (!mainSec) return;
+            const existing = mainSec.ingredients.find(i => (i.name || '').toLowerCase() === secName.toLowerCase());
+            if (existing) existing.amount = ml;
+            else mainSec.ingredients.push({ amount: ml, name: secName, cat: 'amber-glow' });
+            renderBuilder();
+            return;
+        }
+        addSharedBatchRef(val, ml);
     }
 
     // Adds a MAIN row pointing at a standalone batch (the recipe stays in one place)
@@ -3696,6 +3737,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // The chips key off the name, so they appear as soon as there is one.
     document.getElementById('builder-name')?.addEventListener('input', () => {
+        if (typeof renderBuilderType === 'function') renderBuilderType();
         if (typeof renderBuilderMethod === 'function') renderBuilderMethod();
     });
 
@@ -5186,8 +5228,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // display name can be overridden. Default is "<Cocktail> Mocktail".
     // Signature / Twist / Classic — how the menu is grouped in the list.
     const DRINK_TYPE_KEY = 'codex_drink_types_v1';
-    const DRINK_TYPES = ['signature', 'twist', 'classic'];
-    const DRINK_TYPE_LABELS = { signature: 'SIGNATURE', twist: 'CLASSICS WITH TWISTS', classic: 'CLASSICS' };
     function loadDrinkTypes() {
         try { return JSON.parse(localStorage.getItem(DRINK_TYPE_KEY)) || {}; } catch { return {}; }
     }

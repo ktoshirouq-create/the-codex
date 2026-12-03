@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="icon-512.png">
     <link rel="apple-touch-icon" href="icon-512.png">
     
-    <link rel="stylesheet" href="styles.css?v=132">
+    <link rel="stylesheet" href="styles.css?v=133">
 </head>
 <body>
     <div id="loader" class="loader-overlay"><span class="loader-text">SYNCING CODEX...</span></div>
@@ -65,6 +65,7 @@
                     </div>
                     <input type="text" id="builder-name" class="premium-text-input" placeholder="Cocktail Name" style="margin-bottom: 5px;">
                     <div id="builder-yield-note" class="text-muted text-xs" style="text-align: center; margin-bottom: 14px; letter-spacing: 2px;"></div>
+                    <div id="builder-type-row" class="builder-method-row"></div>
                     <div id="builder-method-row" class="builder-method-row"></div>
                     <div id="standalone-bottle-row" class="hidden" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid rgba(255,255,255,0.06);">
                         <span class="text-muted text-xs">BOTTLE SIZE:</span>
@@ -89,6 +90,7 @@
                     <button class="vault-filter active" data-filter="all">ALL</button>
                     <button class="vault-filter" data-filter="mocktails">MOCKTAILS</button>
                     <button class="vault-filter" data-filter="u21">18+</button>
+                    <button class="vault-filter" data-filter="batches">BATCHES</button>
                     <button id="new-spec-btn" class="vault-new" aria-label="New spec">＋</button>
                 </div>
                 <div id="managed-vault-list"></div>
@@ -227,6 +229,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=132"></script>
+    <script src="app.js?v=133"></script>
 </body>
 </html>
