@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="icon-512.png">
     <link rel="apple-touch-icon" href="icon-512.png">
     
-    <link rel="stylesheet" href="styles.css?v=133">
+    <link rel="stylesheet" href="styles.css?v=134">
 </head>
 <body>
     <div id="loader" class="loader-overlay"><span class="loader-text">SYNCING CODEX...</span></div>
@@ -87,10 +87,12 @@
                 <h2 class="card-title text-muted border-bottom pb-10" style="padding-left: 5px;">DATABASE</h2>
                 <input type="text" id="vault-search" class="search-pill w-100" placeholder="Search specs, batches, ingredients...">
                 <div class="vault-filter-row">
+                    <div class="vault-filter-strip">
                     <button class="vault-filter active" data-filter="all">ALL</button>
                     <button class="vault-filter" data-filter="mocktails">MOCKTAILS</button>
                     <button class="vault-filter" data-filter="u21">18+</button>
                     <button class="vault-filter" data-filter="batches">BATCHES</button>
+                    </div>
                     <button id="new-spec-btn" class="vault-new" aria-label="New spec">＋</button>
                 </div>
                 <div id="managed-vault-list"></div>
@@ -229,6 +231,6 @@
         </button>
     </nav>
 
-    <script src="app.js?v=133"></script>
+    <script src="app.js?v=134"></script>
 </body>
 </html>

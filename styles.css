@@ -15,7 +15,7 @@
     --bitters-rust: #C0564A;
     --egg-silk: #E3DAC9;
     --tincture-herb: #7C8A5A;
-    --soda-fizz: #86C5CE;
+    --soda-fizz: #9B8AC4;   /* retired category, aliased to mixer */
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, Arial, sans-serif; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -213,7 +213,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-section-title { font-size: 0.8rem; font-weight: 900; letter-spacing: 2px; color: var(--nodee-gold); text-transform: uppercase; }
 .builder-section-remove { color: var(--text-muted); font-size: 1.2rem; padding: 2px 8px; cursor: pointer; }
 .builder-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.builder-row-amount { width: 64px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 10px; padding: 10px 6px; color: var(--nodee-gold); font-size: 1rem; font-weight: 700; text-align: center; }
+.builder-row-amount { width: 52px; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 10px; padding: 10px 6px; color: var(--nodee-gold); font-size: 1rem; font-weight: 700; text-align: center; }
 .builder-row-name { flex: 1; min-width: 0; background: rgba(255,255,255,0.04); border: 1px solid #222; border-radius: 10px; padding: 10px 12px; color: var(--text-main); font-size: 0.95rem; }
 .builder-row-cat { padding: 10px 2px 10px 8px; border-radius: 10px; font-size: 0.62rem; font-weight: 900; letter-spacing: 1px; color: #000; flex-shrink: 0; min-width: 70px; cursor: pointer; text-align: center; }
 .builder-row-cat.amber-glow { background: var(--amber-glow); }
@@ -232,7 +232,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-add-ing:active { background: rgba(255,255,255,0.08); color: var(--text-main); }
 
 /* Static & OPS UI Updates */
-.unit-pill { background: rgba(255,255,255,0.08); padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-main); transition: background 0.2s; user-select: none; }
+.unit-pill { background: rgba(255,255,255,0.08); padding: 4px 6px; border-radius: 4px; cursor: pointer; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-main); transition: background 0.2s; user-select: none; }
 .unit-pill:active { background: var(--nodee-gold); color: #000; }
 .ops-number { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--text-muted); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 900; color: var(--text-muted); flex-shrink: 0; transition: all 0.2s ease; cursor: pointer; }
 .ops-time-tag { font-size: 0.65rem; color: var(--text-muted); margin-top: 4px; letter-spacing: 0.5px; }
@@ -260,7 +260,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
    filters rather than a full-width button sitting above everything. */
 #admin-parser-ui { display: none; }
 #admin-parser-ui.open { display: block; }
-.vault-new { flex: 0 0 38px; padding: 9px 0; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: var(--text-muted); font-family: inherit; font-size: 0.78rem; line-height: 1; cursor: pointer; }
+.vault-new { flex: 0 0 38px; padding: 9px 0; background: rgba(200,169,126,0.1); border: 1px solid rgba(200,169,126,0.5); border-radius: 8px; color: var(--nodee-gold); font-family: inherit; font-size: 0.86rem; line-height: 1; cursor: pointer; }
 .vault-new:active { background: rgba(200,169,126,0.14); border-color: rgba(200,169,126,0.45); color: var(--nodee-gold); }
 .builder-header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .builder-cancel { background: rgba(255,255,255,0.05); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.1); border-radius: 50%; width: 32px; height: 32px; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; }
@@ -731,8 +731,12 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .builder-save-spacer { height: 8px; }
 
 /* --- VAULT FILTER ROW --- */
-.vault-filter-row { display: flex; gap: 5px; margin-bottom: 16px; }
-.vault-filter { flex: 1; padding: 9px 2px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: var(--text-muted); font-size: 0.56rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
+/* Filters scroll if there are too many of them; the ＋ sits outside that
+   strip so it can never be squeezed off the edge, as BATCHES did to it. */
+.vault-filter-row { display: flex; gap: 6px; align-items: stretch; margin-bottom: 16px; }
+.vault-filter-strip { flex: 1 1 auto; min-width: 0; display: flex; gap: 5px; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.vault-filter-strip::-webkit-scrollbar { display: none; }
+.vault-filter { flex: 0 0 auto; padding: 9px 12px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: var(--text-muted); font-size: 0.56rem; font-weight: 900; letter-spacing: 0.8px; cursor: pointer; }
 .vault-filter.active { background: var(--nodee-gold); color: var(--bg-oled); border-color: var(--nodee-gold); }
 
 /* Alternate recipes (mocktail etc) read as a recipe, not a dimmed batch */
@@ -825,7 +829,7 @@ body { background-color: var(--bg-oled); color: var(--text-main); display: flex;
 .vp-mock { color: var(--nodee-gold); border: 1px solid rgba(200,169,126,0.55); }
 .vp-18 { color: #7FBF8F; border: 1px solid rgba(127,191,143,0.55); }
 .vault-u21 .vault-subbatch-title { color: #7FBF8F; }
-.vault-filter[data-filter="u21"] { flex: 0 0 46px; }
+
 
 .ops-subtask-num { color: var(--nodee-gold); font-size: 0.72rem; font-weight: 800; flex-shrink: 0; opacity: 0.8; min-width: 14px; }
 .date-modal-input { background: rgba(255,255,255,0.04); border: 1px solid rgba(200,169,126,0.35); border-radius: 12px; padding: 14px 12px; color: var(--nodee-gold); font-size: 1.05rem; font-weight: 600; text-align: center; width: 100%; }
@@ -1165,3 +1169,11 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 /* The note from the make you starred, read before you make the next one. */
 .cl-lastnote { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 8px 0 4px; padding: 9px 11px; background: rgba(200,169,126,0.06); border-left: 2px solid rgba(200,169,126,0.45); border-radius: 0 8px 8px 0; color: var(--text-main); font-size: 0.72rem; font-style: italic; }
 .cl-lastnote i { flex: 0 0 auto; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 0.58rem; color: var(--text-muted); }
+
+/* The unit pill on an ordinary row is quieter than a mixer's — it is a unit,
+   not a category marker. */
+/* A unit on an ordinary row is quieter than a mixer's — it is a unit, not a
+   category marker. The resolved millilitres sit under the row; inline they
+   pushed the × onto a second line. */
+.unit-pill.plain { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.12); color: var(--text-muted); font-size: 0.58rem; }
+.builder-row > .mixer-ml { flex-basis: 100%; margin: -2px 0 2px 2px; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-muted); }
