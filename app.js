@@ -18,6 +18,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const PLAIN_UNITS = ['ml', '%'];       // everything that cannot be topped
     const BOTTLE_SIZES = [200, 250, 330, 500, 700, 750, 1000];   // and OTHER
     let shelfData = {};              // read by getIngBottleSize during the first render
+    // "Ginger Beer" in a spec and "Ginger beer" on the shelf are one bottle.
+    const shelfLookup = (name) => {
+        if (!shelfData) return null;
+        if (shelfData[name]) return shelfData[name];
+        const key = (name || '').toLowerCase().trim();
+        const hit = Object.keys(shelfData).find(n => n.toLowerCase().trim() === key);
+        return hit ? shelfData[hit] : null;
+    };
 
     // --- BATCHING ENGINE RULES (THE BOUNCER) ---
     const BATCH_CONFIG = {
@@ -52,8 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // --- INGREDIENT CATEGORIZATION (shared by parser + builder name fallback) ---
     const SYRUP_KEYS = ['syrup', 'sugar', 'agave', 'honey', 'gomme', 'orgeat', 'falernum', 'grenadine', 'cordial'];
-    const LIQUEUR_KEYS = ['liqueur', 'licor', 'amaro', 'campari', 'aperol', 'vermouth', 'cointreau', 'triple sec', 'chartreuse', 'bénédictine', 'benedictine', 'maraschino', 'amaretto', 'disaronno', 'dissarono', 'kahlua', 'tia maria', 'baileys', 'crème de', 'creme de', 'sambuca', 'absinthe', 'pastis', 'sherry', 'port', 'madeira', 'lillet', 'suze', 'fernet', 'jägermeister', 'jagermeister', 'drambuie', 'galliano', 'frangelico', 'midori', 'curaçao', 'curacao', 'st-germain', 'st. germain', 'bitters', 'angostura', 'peychaud', 'wine', 'champagne', 'prosecco', 'cava'];
-    const JUICE_KEYS = ['juice', 'lemon', 'lime', 'orange', 'grapefruit', 'pineapple', 'cranberry', 'apple', 'tomato', 'water', 'soda', 'tonic', 'cola', 'ginger beer', 'coconut', 'milk', 'cream', 'egg', 'yuzu', 'passion', 'mango', 'raspberry', 'strawberry', 'blackberry', 'blueberry', 'watermelon', 'cucumber', 'kiwi', 'lychee', 'guava', 'peach', 'pear', 'rhubarb', 'beetroot', 'carrot', 'fig'];
+    const LIQUEUR_KEYS = ['liqueur', 'licor', 'amaro', 'campari', 'aperol', 'vermouth', 'cointreau', 'triple sec', 'chartreuse', 'bénédictine', 'benedictine', 'maraschino', 'amaretto', 'disaronno', 'dissarono', 'kahlua', 'tia maria', 'baileys', 'irish cream', 'crème de', 'creme de', 'sambuca', 'absinthe', 'pastis', 'sherry', 'port', 'madeira', 'lillet', 'suze', 'fernet', 'jägermeister', 'jagermeister', 'drambuie', 'galliano', 'frangelico', 'midori', 'curaçao', 'curacao', 'st-germain', 'st. germain', 'bitters', 'angostura', 'peychaud', 'wine', 'champagne', 'prosecco', 'cava'];
+    // milk and cream are not juices; egg is matched earlier by its own rule
+    const JUICE_KEYS = ['juice', 'lemon', 'lime', 'orange', 'grapefruit', 'pineapple', 'cranberry', 'apple', 'tomato', 'water', 'soda', 'tonic', 'cola', 'ginger beer', 'coconut', 'yuzu', 'passion', 'mango', 'raspberry', 'strawberry', 'blackberry', 'blueberry', 'watermelon', 'cucumber', 'kiwi', 'lychee', 'guava', 'peach', 'pear', 'rhubarb', 'beetroot', 'carrot', 'fig'];
 
     // Bitters, egg white and the odds and ends all behave the same way: counted
     // in dashes, never part of the drink's volume. They only differ in what they
@@ -93,6 +102,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/soda|sparkling|tonic|sprite|\bcola\b|\bcoke\b|ginger beer|ginger ale|fever.?tree|mystic|lemonade|mixer/.test(low)) return 'mixer-fizz';
         if (SYRUP_KEYS.some(k => low.includes(k))) return 'magenta-glow';
         if (LIQUEUR_KEYS.some(k => low.includes(k))) return 'neon-cyan';
+        // Dairy after liqueurs, so Baileys and Irish cream stay liqueurs.
+        // It is not a juice and it is certainly not a spirit, which is what
+        // the fallback below would otherwise make of it.
+        if (/\bmilk\b|\bcream\b|yoghurt|yogurt/.test(low)) return 'static-ruby';
         if (JUICE_KEYS.some(k => low.includes(k))) return 'juice-glow';
         return 'amber-glow';
     }
@@ -701,7 +714,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (topped) h += `<div class="mq-note">${a.topped.join(', ')} topped, so the volume is unknown</div>`;
 
         h += `<div class="mq-head">ALCOHOL</div>`;
-        a.counted.forEach(c => h += row(`${r1(c.amt)} \u00d7 ${r1(c.abv)}%`, `${(c.amt * c.abv / 100).toFixed(1)} ml`));
+        a.counted.forEach(c => {
+            // A batch's strength is itself worked out — show that sum rather
+            // than asserting a number and expecting it to be taken on trust.
+            const sub = a.subOf[c.name];
+            if (sub) {
+                const inner = specAbv(sub.key);
+                h += `<div class="mq-sub">`;
+                inner.counted.forEach(ic =>
+                    h += row(`${ic.name} ${r1(ic.amt)} \u00d7 ${r1(ic.abv)}%`, `${(ic.amt * ic.abv / 100).toFixed(1)} ml`));
+                h += row(`${inner.alc.toFixed(1)} \u00f7 ${r1(inner.vol)}`, `${r1(inner.pct)}%`);
+                h += `</div>`;
+            }
+            h += row(`${c.name} ${r1(c.amt)} \u00d7 ${r1(c.abv)}%`, `${(c.amt * c.abv / 100).toFixed(1)} ml`);
+        });
         h += row('<b>total</b>', `${a.alc.toFixed(1)} ml`);
 
         h += `<div class="mq-head">STRENGTH</div>`;
@@ -724,7 +750,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const rows = recipeVault[cocktail] || [];
         const sections = Object.keys(recipeVault).filter(k => k.startsWith(cocktail + ' \u2014 '));
         let vol = 0, alc = 0;
-        const missing = [], topped = [], counted = [], skipped = [];
+        const subOf = {};
+        const guessed = [], odd = [], topped = [], counted = [], skipped = [];
         rows.forEach(r => {
             if (isToppedRow(r)) { topped.push(r.name); return; }
             const amt = r.amount || 0;
@@ -737,20 +764,24 @@ document.addEventListener('DOMContentLoaded', () => {
             if (sec) {
                 const sub = batchPourAbv(sec);
                 abv = sub.pct;
-                sub.missing.forEach(m => missing.push(m));
+                sub.missing.forEach(m => guessed.push(m));
+                subOf[r.name] = { key: sec, pct: sub.pct };
             } else {
-                const sh = shelfData && shelfData[r.name];
-                const known = sh && typeof sh.abv === 'number' ? sh.abv : null;
-                abv = known != null ? known : (shelfDefaultAbvs[r.color] || 0);
-                if (BOTTLED_CATS.includes(r.color) && (!(abv > 0) || (sh && sh.abvAuto))) missing.push(r.name);
+                const sh = shelfLookup(r.name);
+                const real = sh && typeof sh.abv === 'number' && !sh.abvAuto;
+                abv = real ? sh.abv : (shelfDefaultAbvs[r.color] || 0);
+                if (!real) guessed.push(r.name);
+                // A category that means 0% carrying a real figure is a mistake
+                // someone made, not a bottle — worth saying out loud.
+                else if ((shelfDefaultAbvs[r.color] || 0) === 0 && sh.abv > 0) odd.push(`${r.name} at ${r1(sh.abv)}%`);
             }
             vol += amt; alc += amt * abv;
             const pct = pctFromUnit(r.unit);
             counted.push({ name: r.name, amt, abv,
                 share: pct != null ? `${r1(pct)}% of a ${getIngBottleSize(r.name, r.color)} ml bottle` : '' });
         });
-        return { pct: vol > 0 ? alc / vol : 0, vol, alc: alc / 100,
-                 missing: [...new Set(missing)], topped, counted, skipped };
+        return { pct: vol > 0 ? alc / vol : 0, vol, alc: alc / 100, subOf,
+                 missing: [...new Set(guessed)], odd: [...new Set(odd)], topped, counted, skipped };
     }
 
     function renderVaultContent(container, cocktail, subBatches, round) {
@@ -800,6 +831,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     const notes = [];
                     if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
                     if (a.missing.length) notes.push(`${a.missing.join(', ')} on a guessed strength`);
+                    if (a.odd.length) notes.push(`${a.odd.join(', ')} \u2014 check that, the category says it should be 0%`);
                     if (notes.length) html += `<div class="vault-abv-note">${notes.join(' \u00b7 ')}</div>`;
                     html += mathsBlock(cocktail, a, m, glass, open);
                 }
@@ -1980,6 +2012,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // find — a missing bottle silently counts as 0% otherwise.
     function sectionAbv(full) {
         let vol = 0, alc = 0;
+        const subOf = {};
         const missing = [];
         buildRows(full).forEach(r => {
             const sh = shelfData && shelfData[r.name];
@@ -3730,7 +3763,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const SHELF_KEY = 'codex_shelf_v1';
     let shelfAddState = null;
     const shelfCatLabels = { 'amber-glow': 'SPIRIT', 'neon-cyan': 'LIQUEUR', 'juice-glow': 'JUICE', 'magenta-glow': 'SYRUP', 'coffee-dark': 'ESPRESSO', 'puree-mango': 'PUREE', 'soda-fizz': 'MIXER', 'mixer-fizz': 'MIXER', 'bitters-rust': 'BITTERS', 'tincture-herb': 'TINCTURE', 'egg-silk': 'EGG', 'static-ruby': 'OTHER' };
-    const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'soda-fizz': 0, 'mixer-fizz': 0, 'bitters-rust': 44, 'tincture-herb': 40, 'egg-silk': 0, 'static-ruby': 45 };
+    const shelfDefaultAbvs = { 'amber-glow': 40, 'neon-cyan': 20, 'juice-glow': 0, 'magenta-glow': 0, 'coffee-dark': 0, 'puree-mango': 0, 'soda-fizz': 0, 'mixer-fizz': 0, 'bitters-rust': 44, 'tincture-herb': 40, 'egg-silk': 0, 'static-ruby': 0 };
 
     function loadShelf() {
         try {
@@ -4021,6 +4054,38 @@ document.addEventListener('DOMContentLoaded', () => {
         paste.innerText = 'PASTE A LIST OF STRENGTHS';
         paste.addEventListener('click', () => { triggerHaptic('light'); openPasteStrengths(); });
         list.appendChild(paste);
+
+        // Entries made before a category existed keep the old one forever.
+        // Only ones that still look untouched are offered; anything you set
+        // yourself is left alone, and nothing changes until you say so.
+        const stale = entries.filter(([name, d]) => {
+            if (!d.abvAuto) return false;
+            const want = categorizeIngredient(name);
+            return want && want !== d.category;
+        }).map(([name, d]) => ({ name, from: d.category, to: categorizeIngredient(name) }));
+        if (stale.length) {
+            const tidy = document.createElement('button');
+            tidy.className = 'shelf-tidy';
+            tidy.innerText = `TIDY ${stale.length} CATEGOR${stale.length === 1 ? 'Y' : 'IES'}`;
+            tidy.addEventListener('click', () => {
+                triggerHaptic('light');
+                openConfirmModal({
+                    title: 'TIDY CATEGORIES',
+                    message: stale.map(x => `${x.name}: ${shelfCatLabels[x.from] || 'OTHER'} \u2192 ${shelfCatLabels[x.to] || 'OTHER'}`).join('\n'),
+                    confirmLabel: `CHANGE ${stale.length}`,
+                    onConfirm: () => {
+                        stale.forEach(x => {
+                            shelfData[x.name].category = x.to;
+                            if (shelfData[x.name].abvAuto) shelfData[x.name].abv = shelfDefaultAbvs[x.to] || 0;
+                        });
+                        saveShelf();
+                        renderShelf();
+                        showToast(`Retagged ${stale.length}`);
+                    }
+                });
+            });
+            list.appendChild(tidy);
+        }
 
         const shown = shelfFilter === 'all' ? entries
             : shelfFilter === 'out' ? outOfStock
@@ -5520,11 +5585,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // not it is on the shelf. Shelf names are matched without case, since
         // "Ginger Beer" in a spec and "Ginger beer" on the shelf are one bottle.
         if (cat) return isTopCat(cat) ? FIZZ_BOTTLE_ML : 700;
-        let sh = shelfData && shelfData[name];
-        if (!sh && shelfData) {
-            const hit = Object.keys(shelfData).find(n => n.toLowerCase().trim() === key);
-            if (hit) sh = shelfData[hit];
-        }
+        const sh = shelfLookup(name);
         return (sh && isTopCat(sh.category)) ? FIZZ_BOTTLE_ML : 700;
     }
     function setIngBottleSize(name, ml) {
