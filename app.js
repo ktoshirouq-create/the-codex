@@ -2457,6 +2457,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const isClarifyRow = (r) => r && isDashCat(r.color) && r.unit === 'clarify';
     // Mixers are normally topped, not measured — but can be given an ml amount
     // when they're part of a batch rather than poured at service.
+    const shareCaption = (name, pct, cat) =>
+        `= ${mlFromPct(name, pct, cat)} ml of a ${getIngBottleSize(name, cat)} ml bottle`;
+    function refreshShareCaption(row, ing) {
+        const cap = row.querySelector('.mixer-ml');
+        if (cap && ing.unit === '%') cap.textContent = shareCaption(ing.name, parseFloat(ing.amount) || 0, ing.cat);
+    }
+
     function openBottlePicker(name, cat, after) {
         if (!name || !name.trim()) { showToast('Name the ingredient first'); return; }
         const cur = getIngBottleSize(name, cat);
@@ -2632,7 +2639,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
                     <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                     <button class="builder-row-remove">×</button>
-                    ${asMlCap ? `<button class="mixer-ml">= ${asMlCap} ml of a ${getIngBottleSize(ing.name, ing.cat)} ml bottle</button>` : ''}
+                    ${asMlCap ? `<button class="mixer-ml">${shareCaption(ing.name, parseFloat(ing.amount) || 0, ing.cat)}</button>` : ''}
                 `;
                 
                 if (isDashCat(ing.cat)) {
@@ -2669,7 +2676,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     const amtEl = row.querySelector('.builder-row-amount');   // absent on topped mixers
                     if (amtEl) amtEl.addEventListener('input', e => {
-                        builderState.sections[secIdx].ingredients[ingIdx].amount = parseFloat(e.target.value) || 0;
+                        const t = builderState.sections[secIdx].ingredients[ingIdx];
+                        t.amount = parseFloat(e.target.value) || 0;
+                        refreshShareCaption(row, t);
                     });
                 }
                 {
@@ -2702,6 +2711,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.querySelector('.builder-row-name').addEventListener('input', e => {
                     const val = e.target.value;
                     builderState.sections[secIdx].ingredients[ingIdx].name = val;
+                    refreshShareCaption(row, builderState.sections[secIdx].ingredients[ingIdx]);
                     if (!val.trim()) return;
                     const currentCat = builderState.sections[secIdx].ingredients[ingIdx].cat;
                     // Shelf hit wins (preserves overrides like Yuzu = LIQUEUR). Else fall back to keyword detection.
@@ -3473,7 +3483,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
                 <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                 <button class="builder-row-remove">×</button>
-                ${asMlCap ? `<button class="mixer-ml">= ${asMlCap} ml of a ${getIngBottleSize(ing.name, ing.cat)} ml bottle</button>` : ''}
+                ${asMlCap ? `<button class="mixer-ml">${shareCaption(ing.name, parseFloat(ing.amount) || 0, ing.cat)}</button>` : ''}
             `;
             
             if (isDashCat(ing.cat)) {
@@ -3510,7 +3520,9 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 const amtEl = row.querySelector('.builder-row-amount');
                 if (amtEl) amtEl.addEventListener('input', e => {
-                    batchBuilderState.ingredients[idx].amount = parseFloat(e.target.value) || 0;
+                    const t = batchBuilderState.ingredients[idx];
+                    t.amount = parseFloat(e.target.value) || 0;
+                    refreshShareCaption(row, t);
                     updateBatchYieldDisplay();
                 });
             }
@@ -3544,6 +3556,7 @@ document.addEventListener('DOMContentLoaded', () => {
             row.querySelector('.builder-row-name').addEventListener('input', e => {
                 const val = e.target.value;
                 batchBuilderState.ingredients[idx].name = val;
+                refreshShareCaption(row, batchBuilderState.ingredients[idx]);
                 if (!val.trim()) return;
                 // The batch builder never applied a category — a known ingredient
                 // like Yuzu came in as SPIRIT even though the shelf says LIQUEUR.
