@@ -280,8 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const ids = new Set(done.map(t => t.taskId));
                 clearPrep(t => ids.has(t.taskId));
             } else if (val === 'all') {
-                // after this sheet's own close runs, so the guard lands last
-                setTimeout(() => openConfirmModal({
+                openAfterCurrentSheet(() => openConfirmModal({
                     title: 'CLEAR THE BOARD',
                     message: `Clear all ${all.length} tasks? This cannot be undone once the toast goes.`,
                     confirmLabel: 'CLEAR EVERYTHING',
@@ -359,6 +358,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Opening any sheet cancels a close that is still animating, so a sheet
     // opened from another sheet's callback is not swept away behind it.
+    const openAfterCurrentSheet = (fn) => setTimeout(fn, 350);
+
+    // One way to set an ingredient's strength, wherever you meet it. The
+    // button says CONFIRM while the number is untouched, because most of the
+    // time the guess was right and retyping it is busywork.
+    function openIngredientStrength(name, after) {
+        const sh = shelfLookup(name);
+        const cur = sh && typeof sh.abv === 'number' ? sh.abv : 40;
+        openNumberModal(`${String(name).toUpperCase()}`, cur, '% ABV', (pct) => {
+            if (!(pct >= 0) || pct > 100) return;
+            const key = (sh && Object.keys(shelfData).find(n => shelfData[n] === sh)) || name;
+            shelfData[key] = Object.assign({ category: categorizeIngredient(name) }, shelfData[key] || {},
+                                           { abv: pct, abvAuto: false });
+            saveShelf();
+            showToast(`${name} set to ${r1(pct)}%`);
+            after && after();
+        }, { confirmAt: cur, min: 0 });
+    }
+
     function cancelPendingSheetClose() {
         clearTimeout(modalCloseTimer);
         if (modalContent) { modalContent.style.transform = ''; modalContent.style.transition = ''; }
@@ -394,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // One typed-number pattern for every numeric setting — replaces the
     // mix of pickers, cycles and steppers that made the app feel inconsistent.
-    function openNumberModal(title, current, suffix, onSet) {
+    function openNumberModal(title, current, suffix, onSet, opts = {}) {
         triggerHaptic();
         document.getElementById('selection-modal-title').innerText = title;
         const list = document.getElementById('selection-modal-list');
@@ -411,10 +429,20 @@ document.addEventListener('DOMContentLoaded', () => {
                 <button class="btn-primary">SET</button>
             </div>`;
         const input = wrap.querySelector('.num-modal-input');
+        const setBtn = wrap.querySelectorAll('button')[1];
+        // When the figure on offer is already right, accepting it is the whole
+        // job — the button says so rather than making you retype the number.
+        const relabel = () => {
+            if (opts.confirmAt == null) return;
+            const v = parseFloat(input.value);
+            setBtn.innerText = (v === opts.confirmAt) ? `CONFIRM ${r1(v)}%` : 'SET';
+        };
+        relabel();
+        input.addEventListener('input', relabel);
         wrap.querySelectorAll('button')[0].addEventListener('click', () => { triggerHaptic('light'); closeSelectModal(); });
         const commit = () => {
             const v = parseFloat(input.value);
-            if (!isNaN(v) && v > 0) { triggerHaptic('heavy'); closeSelectModal(); onSet(v); }
+            if (!isNaN(v) && v >= (opts.min != null ? opts.min : 0.0001)) { triggerHaptic('heavy'); closeSelectModal(); onSet(v); }
         };
         wrap.querySelectorAll('button')[1].addEventListener('click', commit);
         input.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); });
@@ -700,6 +728,28 @@ document.addEventListener('DOMContentLoaded', () => {
     let mathsOpenFor = null;
     let expandedSpec = null;     // survives a re-render, unlike a DOM class
     let clarifyMathsFor = null;
+    let abvSort = null;          // null | 'desc' | 'asc'
+
+    // Local to this device on purpose — see the note in loadSeenSpecs.
+    const SEEN_KEY = 'codex_seen_specs_v1';
+    let seenSpecs = null;
+    function loadSeenSpecs(allNames) {
+        if (seenSpecs) return seenSpecs;
+        try { seenSpecs = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || 'null') || []); }
+        catch { seenSpecs = new Set(); }
+        // First run records everything silently. Without this, upgrading would
+        // paint a NEW pill on every drink you already know.
+        if (!localStorage.getItem(SEEN_KEY)) {
+            (allNames || []).forEach(n => seenSpecs.add(n));
+            try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenSpecs])); } catch {}
+        }
+        return seenSpecs;
+    }
+    function markSpecSeen(name) {
+        if (!seenSpecs || seenSpecs.has(name)) return;
+        seenSpecs.add(name);
+        try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenSpecs])); } catch {}
+    }
     const HALVLITER_ML = 500, BEER_ABV = 4.7;
     function mathsBlock(cocktail, a, m, glass, topped) {
         if (mathsOpenFor !== cocktail) {
@@ -751,7 +801,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const sections = Object.keys(recipeVault).filter(k => k.startsWith(cocktail + ' \u2014 '));
         let vol = 0, alc = 0;
         const subOf = {};
-        const guessed = [], odd = [], topped = [], counted = [], skipped = [];
+        const guessed = [], odd = [], oddNames = [], topped = [], counted = [], skipped = [];
         rows.forEach(r => {
             if (isToppedRow(r)) { topped.push(r.name); return; }
             const amt = r.amount || 0;
@@ -770,10 +820,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const sh = shelfLookup(r.name);
                 const real = sh && typeof sh.abv === 'number' && !sh.abvAuto;
                 abv = real ? sh.abv : (shelfDefaultAbvs[r.color] || 0);
-                if (!real) guessed.push(r.name);
+                if (!real && (shelfDefaultAbvs[r.color] || 0) > 0) guessed.push(r.name);
                 // A category that means 0% carrying a real figure is a mistake
                 // someone made, not a bottle — worth saying out loud.
-                else if ((shelfDefaultAbvs[r.color] || 0) === 0 && sh.abv > 0) odd.push(`${r.name} at ${r1(sh.abv)}%`);
+                else if ((shelfDefaultAbvs[r.color] || 0) === 0 && sh.abv > 0) { odd.push(`${r.name} at ${r1(sh.abv)}%`); oddNames.push(r.name); }
             }
             vol += amt; alc += amt * abv;
             const pct = pctFromUnit(r.unit);
@@ -781,7 +831,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 share: pct != null ? `${r1(pct)}% of a ${getIngBottleSize(r.name, r.color)} ml bottle` : '' });
         });
         return { pct: vol > 0 ? alc / vol : 0, vol, alc: alc / 100, subOf,
-                 missing: [...new Set(guessed)], odd: [...new Set(odd)], topped, counted, skipped };
+                 missing: [...new Set(guessed)], odd: [...new Set(odd)], oddNames: [...new Set(oddNames)], topped, counted, skipped };
     }
 
     function renderVaultContent(container, cocktail, subBatches, round) {
@@ -829,9 +879,12 @@ document.addEventListener('DOMContentLoaded', () => {
                               : `${r1(a.pct)}%<span class="vt-sub"> \u2192 ${r1(glass)}% diluted</span>`)
                           + `</span></div>`;
                     const notes = [];
+                    // Each name is the way to fix it — a picker in between is
+                    // friction, and silly when only one thing is flagged.
+                    const chip = (n) => `<button class="abv-fix" data-ing="${String(n).replace(/"/g, '&quot;')}">${n}</button>`;
                     if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
-                    if (a.missing.length) notes.push(`${a.missing.join(', ')} on a guessed strength`);
-                    if (a.odd.length) notes.push(`${a.odd.join(', ')} \u2014 check that, the category says it should be 0%`);
+                    if (a.missing.length) notes.push(`${a.missing.map(chip).join(' ')} on a guessed strength`);
+                    if (a.oddNames.length) notes.push(`${a.oddNames.map(chip).join(' ')} \u2014 the category says 0%, check it`);
                     if (notes.length) html += `<div class="vault-abv-note">${notes.join(' \u00b7 ')}</div>`;
                     html += mathsBlock(cocktail, a, m, glass, open);
                 }
@@ -847,6 +900,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     value: m.id
                 })), (id) => { setMethod(drink, id); renderVault(); });
             });
+            mainSection.querySelectorAll('.abv-fix').forEach(btn => btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                openIngredientStrength(btn.getAttribute('data-ing'), renderVault);
+            }));
             mainSection.querySelector('.maths-toggle')?.addEventListener('click', (e) => {
                 e.stopPropagation();
                 triggerHaptic('light');
@@ -966,7 +1024,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'soda-fizz': 4.5, 'mixer-fizz': 4.5, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'magenta-glow': 4, 'coffee-dark': 5, 'puree-mango': 6, 'soda-fizz': 7, 'mixer-fizz': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         // --- FILTER + SEARCH ---
         const q = (vaultQuery || '').toLowerCase().trim();
         const specHasMocktail = (name) => specs.some(s => s.startsWith(name + ' — ') && isMocktailSection(s.slice(name.length + 3)));
@@ -999,11 +1057,26 @@ document.addEventListener('DOMContentLoaded', () => {
                  .filter(matchesQuery);
         // These used to be dropped on the floor here, which hid every standalone
         // batch everywhere and left the BATCHES chip permanently empty.
-        const toRender = [...mains, ...orphans, ...standalones];
+        let toRender = [...mains, ...orphans, ...standalones];
+        const strengthOf = {};
+        if (abvSort) {
+            const rankable = [], unrankable = [];
+            toRender.forEach(n => {
+                if (isStandaloneName(n)) { unrankable.push(n); return; }
+                const a = specAbv(n);
+                if (!(a.pct > 0) || a.topped.length) { unrankable.push(n); return; }
+                strengthOf[n] = a.pct / (1 + methodOf(n).dilution);
+                rankable.push(n);
+            });
+            rankable.sort((x, y) => abvSort === 'desc'
+                ? strengthOf[y] - strengthOf[x] : strengthOf[x] - strengthOf[y]);
+            toRender = [...rankable, ...unrankable];
+        }
+        const seen = loadSeenSpecs(Object.keys(recipeVault || {}).filter(k => !k.includes(' \u2014 ')));
 
         // Order: Twists → Signature → Classics → Batches, alphabetical inside each
         const GROUP_RANK = { twist: 0, signature: 1, classic: 2, batches: 3 };
-        toRender.sort((a, b) => {
+        if (!abvSort) toRender.sort((a, b) => {
             const ga = isStandaloneName(a) ? 'batches' : getDrinkType(a);
             const gb = isStandaloneName(b) ? 'batches' : getDrinkType(b);
             return (GROUP_RANK[ga] ?? 9) - (GROUP_RANK[gb] ?? 9) || a.localeCompare(b);
@@ -1047,13 +1120,19 @@ document.addEventListener('DOMContentLoaded', () => {
             subBatches.forEach(sb => recipeVault[sb].sort((a, b) => (catOrder[a.color] || 20) - (catOrder[b.color] || 20)));
 
             // Group header whenever the drink type changes (batches keep their own)
-            const grpKey = isStandaloneName(cocktail) ? 'batches' : getDrinkType(cocktail);
+            const grpKey = abvSort
+                ? (strengthOf[cocktail] != null ? 'ranked' : 'unranked')
+                : (isStandaloneName(cocktail) ? 'batches' : getDrinkType(cocktail));
             if (grpKey !== lastGroup) {
                 const gh = document.createElement('div');
                 gh.className = 'vault-batches-header';
-                const count = toRender.filter(n =>
-                    (isStandaloneName(n) ? 'batches' : getDrinkType(n)) === grpKey).length;
-                gh.innerHTML = `${grpKey === 'batches' ? 'BATCHES' : DRINK_TYPE_LABELS[grpKey]}<span class="grp-count">${count}</span>`;
+                const count = abvSort
+                    ? toRender.filter(n => (strengthOf[n] != null) === (grpKey === 'ranked')).length
+                    : toRender.filter(n => (isStandaloneName(n) ? 'batches' : getDrinkType(n)) === grpKey).length;
+                const label = grpKey === 'ranked' ? (abvSort === 'desc' ? 'STRONGEST FIRST' : 'WEAKEST FIRST')
+                            : grpKey === 'unranked' ? 'NO STRENGTH YET'
+                            : grpKey === 'batches' ? 'BATCHES' : DRINK_TYPE_LABELS[grpKey];
+                gh.innerHTML = `${label}<span class="grp-count">${count}</span>`;
                 list.appendChild(gh);
                 lastGroup = grpKey;
             }
@@ -1071,11 +1150,15 @@ document.addEventListener('DOMContentLoaded', () => {
             // Quiet variant markers — only shown when the drink actually has them
             const hasMocktail = specs.some(s => s.startsWith(cocktail + ' — ') && isMocktailSection(s.slice(cocktail.length + 3)));
             const hasU21 = specs.some(s => s.startsWith(cocktail + ' — ') && isU21Section(s.slice(cocktail.length + 3)));
+            const isNewSpec = !isStandaloneName(cocktail) && !seen.has(cocktail);
             const pills =
                 (hasMocktail ? `<span class="variant-pill vp-mock" aria-label="Has a mocktail version">0%</span>` : '') +
-                (hasU21 ? `<span class="variant-pill vp-18" aria-label="Has an 18+ version">18+</span>` : '');
-            header.innerHTML = `<span class="cocktail-title">${displayName}</span>${pills}` +
-                `<button class="row-more" aria-label="Actions for ${displayName}">⋯</button>`;
+                (hasU21 ? `<span class="variant-pill vp-18" aria-label="Has an 18+ version">18+</span>` : '') +
+                (isNewSpec ? `<span class="variant-pill vp-new" aria-label="Added since you last looked">NEW</span>` : '');
+            header.innerHTML = `<span class="cocktail-title">${displayName}</span>${pills}`
+                + (abvSort && strengthOf[cocktail] != null
+                    ? `<span class="vault-rank-abv">${r1(strengthOf[cocktail])}%</span>` : '')
+                + `<button class="row-more" aria-label="Actions for ${displayName}">⋯</button>`;
             header.querySelector('.row-more').addEventListener('click', (e) => {
                 e.stopPropagation();
                 triggerHaptic('light');
@@ -1140,6 +1223,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const before = vItem.getBoundingClientRect().top;
                 list.querySelectorAll('.vault-item.expanded').forEach(el => el.classList.remove('expanded'));
                 expandedSpec = wasOpen ? null : cocktail;
+                if (!wasOpen && isNewSpec) { markSpecSeen(cocktail); header.querySelector('.vp-new')?.remove(); }
                 if (!wasOpen) vItem.classList.add('expanded');
                 if (wasOpen) mathsOpenFor = null;
                 const scroller = vItem.closest('.scroll-area, .content-area') || document.scrollingElement;
@@ -1158,6 +1242,17 @@ document.addEventListener('DOMContentLoaded', () => {
         vaultQuery = e.target.value;
         renderVault();
     });
+    // Off, then strongest, then weakest, then off. Composes with whichever
+    // filter is active, so "strongest mocktails" is two taps.
+    document.getElementById('vault-sort')?.addEventListener('click', (e) => {
+        triggerHaptic('light');
+        abvSort = abvSort === null ? 'desc' : abvSort === 'desc' ? 'asc' : null;
+        const b = e.currentTarget;
+        b.classList.toggle('active', abvSort !== null);
+        b.innerText = abvSort === 'desc' ? 'ABV \u2193' : abvSort === 'asc' ? 'ABV \u2191' : 'ABV';
+        renderVault();
+    });
+
     document.querySelectorAll('.vault-filter').forEach(btn => {
         btn.addEventListener('click', () => {
             triggerHaptic('light');
@@ -1976,15 +2071,9 @@ document.addEventListener('DOMContentLoaded', () => {
         body.querySelector('.cl-warn')?.addEventListener('click', () => {
             triggerHaptic('light');
             const miss = sectionAbv(full).missing;
+            if (miss.length === 1) { openIngredientStrength(miss[0], renderClarify); return; }
             openSelectModal('SET AN ABV', miss.map(n => ({ label: n, value: n })), (name) => {
-                const cur = (shelfData[name] && shelfData[name].abv) || 40;
-                openNumberModal(name.toUpperCase(), cur, '% ABV', (pct) => {
-                    if (!(pct >= 0)) return;
-                    shelfData[name] = Object.assign({ category: 'amber-glow' }, shelfData[name] || {},
-                                                    { abv: pct, abvAuto: false });
-                    saveShelf();
-                    renderClarify();
-                });
+                openAfterCurrentSheet(() => openIngredientStrength(name, renderClarify));
             });
         });
         const nt = body.querySelector('.cl-notes');
@@ -4003,7 +4092,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = document.getElementById('shelf-list');
         if (!list) return;
         list.innerHTML = '';
-        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'soda-fizz': 4.5, 'mixer-fizz': 4.5, 'magenta-glow': 5, 'coffee-dark': 6, 'puree-mango': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
+        const catOrder = { 'amber-glow': 1, 'neon-cyan': 2, 'juice-glow': 3, 'magenta-glow': 4, 'coffee-dark': 5, 'puree-mango': 6, 'soda-fizz': 7, 'mixer-fizz': 7, 'bitters-rust': 8, 'tincture-herb': 9, 'egg-silk': 10, 'static-ruby': 11 };
         const entries = Object.entries(shelfData).sort((a, b) => {
             const oa = catOrder[a[1].category] || 20, ob = catOrder[b[1].category] || 20;
             return oa !== ob ? oa - ob : a[0].localeCompare(b[0]);
@@ -4014,7 +4103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         // Anything still carrying the strength its category guessed at. Those
         // numbers feed every ABV the app works out, so they are worth a sweep.
-        const unchecked = entries.filter(([, d]) => BOTTLED_CATS.includes(d.category) && d.abvAuto);
+        const unchecked = entries.filter(([, d]) => d.abvAuto && (shelfDefaultAbvs[d.category] || 0) > 0);
         const outOfStock = entries.filter(([, d]) => d.inStock === false);
 
         const chips = [{ key: 'all', label: 'ALL', n: entries.length }];
@@ -4045,7 +4134,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (shelfFilter === 'unchecked') {
             const note = document.createElement('div');
             note.className = 'shelf-filter-note';
-            note.innerText = 'These are on the category default, not the bottle.';
+            note.innerText = 'These are on the category default, not the bottle. \u2713 accepts the figure as right.';
             list.appendChild(note);
         }
 
@@ -4122,10 +4211,21 @@ document.addEventListener('DOMContentLoaded', () => {
                 <button class="row-more" aria-label="Actions for ${name}">⋯</button>
                 <span class="shelf-controls">
                     <button class="shelf-cat-btn ${data.category}" aria-label="Category for ${name}">${shelfCatLabels[data.category] || 'SPIRIT'}</button>
-                    <input type="number" class="shelf-abv-input${(BOTTLED_CATS.includes(data.category) && data.abvAuto) ? ' auto' : ''}" value="${data.abv || 0}" min="0" max="100" aria-label="ABV for ${name}">
+                    <input type="number" class="shelf-abv-input${(data.abvAuto && (shelfDefaultAbvs[data.category] || 0) > 0) ? ' auto' : ''}" value="${data.abv || 0}" min="0" max="100" aria-label="ABV for ${name}">
                     <span class="shelf-abv-suffix">%</span>
-                    <button class="shelf-bottle-btn" aria-label="Bottle size for ${name}">${bottle}ml</button>
+                    ${shelfFilter === 'unchecked'
+                        ? `<button class="shelf-confirm" aria-label="Confirm ${data.abv || 0}% for ${name}">\u2713</button>`
+                        : `<button class="shelf-bottle-btn" aria-label="Bottle size for ${name}">${bottle}ml</button>`}
                 </span>`;
+            // One tap to say the guess is right — the job you do once, with the
+            // bottles in front of you, rather than one at a time mid-service.
+            row.querySelector('.shelf-confirm')?.addEventListener('click', e => {
+                e.stopPropagation(); triggerHaptic('medium');
+                shelfData[name].abvAuto = false;
+                saveShelf();
+                renderShelf();
+                showToast(`${name} confirmed at ${r1(shelfData[name].abv || 0)}%`);
+            });
             row.querySelector('.shelf-stock-btn').addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
                 const nowIn = (shelfData[name].inStock === false);
@@ -4192,7 +4292,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.className = `shelf-row ${next}${shelfData[name].inStock === false ? ' shelf-row-oos' : ''}`;
             });
             // Where you fetch it from — set once, auto-fills the restock list after
-            row.querySelector('.shelf-bottle-btn').addEventListener('click', e => {
+            // Absent on the UNCHECKED sweep, where the ✓ takes its place.
+            row.querySelector('.shelf-bottle-btn')?.addEventListener('click', e => {
                 e.stopPropagation(); triggerHaptic('light');
                 const btn = e.target;
                 openNumberModal(`${name.toUpperCase()} BOTTLE`, getIngBottleSize(name), 'ml', (ml) => {
