@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // the way through; left where it was used, the whole handler died in the TDZ
     // and the app came up blank for anyone opening it for the first time.
     let settingsPushTimer = null;
+    let modalCloseTimer = null;   // the shared sheet's closing animation
 
     // Categories that come in a bottle with a strength on the label. Up here
     // with the other early state: the shelf renders long before the section
@@ -13,6 +14,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const DRINK_TYPES = ['signature', 'twist', 'classic'];
     const DRINK_TYPE_LABELS = { signature: 'SIGNATURE', twist: 'CLASSICS WITH TWISTS', classic: 'CLASSICS' };
     const FIZZ_BOTTLE_ML = 200;      // house standard bottle for soda and mixers
+    const MIXER_UNITS = ['top', 'ml', '%'];
+    const PLAIN_UNITS = ['ml', '%'];       // everything that cannot be topped
+    const BOTTLE_SIZES = [200, 250, 330, 500, 700, 750, 1000];   // and OTHER
     let shelfData = {};              // read by getIngBottleSize during the first render
 
     // --- BATCHING ENGINE RULES (THE BOUNCER) ---
@@ -235,6 +239,7 @@ document.addEventListener('DOMContentLoaded', () => {
             setTimeout(() => { input.focus(); if (input.value) input.select(); }, 350);
         }
         
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -253,15 +258,23 @@ document.addEventListener('DOMContentLoaded', () => {
         all.forEach(t => { const g = prepGroupOf(t); if (!groups.includes(g)) groups.push(g); });
         groups.forEach(g => opts.push({
             label: `Clear ${g} \u00b7 ${all.filter(t => prepGroupOf(t) === g).length}`, value: 'g:' + g }));
-        // Clearing the lot is not a thing to pick off a list of similar-looking
-        // lines — it lives at the foot of the board, behind two taps.
+        if (all.length > done.length || groups.length > 1) {
+            opts.push({ label: `Clear everything \u00b7 ${all.length}`, value: 'all' });
+        }
         if (!opts.length) { showToast('Nothing to clear'); return; }
         openSelectModal('CLEAR THE PREP BOARD', opts, (val) => {
             if (val === 'done') {
                 const ids = new Set(done.map(t => t.taskId));
                 clearPrep(t => ids.has(t.taskId));
             } else if (val === 'all') {
-                clearPrep(() => true);
+                // after this sheet's own close runs, so the guard lands last
+                setTimeout(() => openConfirmModal({
+                    title: 'CLEAR THE BOARD',
+                    message: `Clear all ${all.length} tasks? This cannot be undone once the toast goes.`,
+                    confirmLabel: 'CLEAR EVERYTHING',
+                    danger: true,
+                    onConfirm: () => clearPrep(() => true)
+                }));
             } else if (val.startsWith('g:')) {
                 const g = val.slice(2);
                 clearPrep(t => prepGroupOf(t) === g);
@@ -270,12 +283,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function clearPrep(predicate) {
-        const before = (opsData.prep || []).length;
-        opsData.prep = (opsData.prep || []).filter(t => !predicate(t));
-        const gone = before - opsData.prep.length;
+        const kept = [], removed = [];
+        (opsData.prep || []).forEach(t => (predicate(t) ? removed : kept).push(t));
+        if (!removed.length) { showToast('Nothing to clear'); return; }
+        const snapshot = (opsData.prep || []).slice();   // order included
+        opsData.prep = kept;
         saveOps();
         renderOpsList();
-        if (gone) showToast(`Cleared ${gone} task${gone === 1 ? '' : 's'}`);
+        showToast(`Cleared ${removed.length} task${removed.length === 1 ? '' : 's'}`, () => {
+            opsData.prep = snapshot;
+            saveOps();
+            renderOpsList();
+            showToast('Put back');
+        });
     }
 
     // --- SHEET DISMISSAL ---
@@ -316,11 +336,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!modalContent || !modal) return;
         triggerHaptic('light');
         modalContent.style.transform = `translateY(100%)`;
-        setTimeout(() => {
+        clearTimeout(modalCloseTimer);
+        modalCloseTimer = setTimeout(() => {
             modal.classList.add('hidden');
-            modalContent.style.transform = ''; 
+            modalContent.style.transform = '';
             modalContent.style.transition = '';
         }, 300);
+    }
+
+    // Opening any sheet cancels a close that is still animating, so a sheet
+    // opened from another sheet's callback is not swept away behind it.
+    function cancelPendingSheetClose() {
+        clearTimeout(modalCloseTimer);
+        if (modalContent) { modalContent.style.transform = ''; modalContent.style.transition = ''; }
     }
 
     if (modal) {
@@ -346,6 +374,7 @@ document.addEventListener('DOMContentLoaded', () => {
         actions.children[0].addEventListener('click', () => { triggerHaptic('light'); closeSelectModal(); });
         actions.children[1].addEventListener('click', () => { triggerHaptic('heavy'); closeSelectModal(); if (onConfirm) onConfirm(); });
         list.appendChild(actions);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -377,6 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
         wrap.querySelectorAll('button')[1].addEventListener('click', commit);
         input.addEventListener('keydown', e => { if (e.key === 'Enter') commit(); });
         list.appendChild(wrap);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
         setTimeout(() => { input.focus(); input.select(); }, 350);
@@ -409,6 +439,7 @@ document.addEventListener('DOMContentLoaded', () => {
             onSet(ts);
         });
         list.appendChild(wrap);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -489,6 +520,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast(`Logged${who ? ' · ' + who : ''}`);
         });
         list.appendChild(wrap);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -507,6 +539,7 @@ document.addEventListener('DOMContentLoaded', () => {
         actions.innerHTML = `<button class="btn-primary">OK</button>`;
         actions.children[0].addEventListener('click', () => { triggerHaptic('light'); closeSelectModal(); if (onClose) onClose(); });
         list.appendChild(actions);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -649,15 +682,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Strength of one drink, following any batch line through to its own recipe.
+    // Every number on the card, worked through with the real values. The point
+    // is that you can check it, so it shows the arithmetic and not a summary.
+    let mathsOpenFor = null;
+    let expandedSpec = null;     // survives a re-render, unlike a DOM class
+    let clarifyMathsFor = null;
+    const HALVLITER_ML = 500, BEER_ABV = 4.7;
+    function mathsBlock(cocktail, a, m, glass, topped) {
+        if (mathsOpenFor !== cocktail) {
+            return `<button class="maths-toggle" data-drink="${cocktail}">SHOW THE MATHS</button>`;
+        }
+        const row = (l, r) => `<div class="mq-row"><span>${l}</span><b>${r}</b></div>`;
+        let h = `<div class="maths">`;
+        h += `<div class="mq-head">VOLUME</div>`;
+        a.counted.forEach(c => h += row(c.name + (c.share ? `<i>${c.share}</i>` : ''), `${r1(c.amt)} ml`));
+        h += row('<b>total</b>', `${r1(a.vol)} ml`);
+        a.skipped.forEach(c => h += `<div class="mq-note">${c.name} \u00b7 ${c.note}, not counted as volume</div>`);
+        if (topped) h += `<div class="mq-note">${a.topped.join(', ')} topped, so the volume is unknown</div>`;
+
+        h += `<div class="mq-head">ALCOHOL</div>`;
+        a.counted.forEach(c => h += row(`${r1(c.amt)} \u00d7 ${r1(c.abv)}%`, `${(c.amt * c.abv / 100).toFixed(1)} ml`));
+        h += row('<b>total</b>', `${a.alc.toFixed(1)} ml`);
+
+        h += `<div class="mq-head">STRENGTH</div>`;
+        h += row(`${a.alc.toFixed(1)} \u00f7 ${r1(a.vol)}`, `${r1(a.pct)}%`);
+        if (!topped) h += row(`${m.label} dilutes ${Math.round(m.dilution * 100)}%`, `${r1(glass)}%`);
+
+        if (!topped) {
+            const beer = HALVLITER_ML * BEER_ABV / 100;
+            h += `<div class="mq-head">IN THE GLASS</div>`;
+            h += row('alcohol poured', `${a.alc.toFixed(1)} ml`);
+            h += row(`a 0.5 L at ${BEER_ABV}%`, `${beer.toFixed(1)} ml`);
+            h += row('<b>that is</b>', `${(a.alc / beer).toFixed(1)} \u00d7 a halvliter`);
+            h += `<div class="mq-note">Dilution changes how strong it tastes, never how much alcohol is in it.</div>`;
+        }
+        h += `<button class="maths-toggle open" data-drink="${cocktail}">HIDE THE MATHS</button></div>`;
+        return h;
+    }
+
     function specAbv(cocktail) {
         const rows = recipeVault[cocktail] || [];
         const sections = Object.keys(recipeVault).filter(k => k.startsWith(cocktail + ' \u2014 '));
         let vol = 0, alc = 0;
-        const missing = [], topped = [];
+        const missing = [], topped = [], counted = [], skipped = [];
         rows.forEach(r => {
             if (isToppedRow(r)) { topped.push(r.name); return; }
             const amt = r.amount || 0;
-            if (!amt || isDashCat(r.color)) return;
+            if (!amt || isDashCat(r.color)) {
+                if (isDashCat(r.color)) skipped.push({ name: r.name, note: `${amt || 0} ${r.unit || 'dash'}` });
+                return;
+            }
             const sec = sections.find(k => normName(r.name).includes(normName(k.split(' \u2014 ').pop())));
             let abv;
             if (sec) {
@@ -671,8 +745,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (BOTTLED_CATS.includes(r.color) && (!(abv > 0) || (sh && sh.abvAuto))) missing.push(r.name);
             }
             vol += amt; alc += amt * abv;
+            const pct = pctFromUnit(r.unit);
+            counted.push({ name: r.name, amt, abv,
+                share: pct != null ? `${r1(pct)}% of a ${getIngBottleSize(r.name, r.color)} ml bottle` : '' });
         });
-        return { pct: vol > 0 ? alc / vol : 0, vol, missing: [...new Set(missing)], topped };
+        return { pct: vol > 0 ? alc / vol : 0, vol, alc: alc / 100,
+                 missing: [...new Set(missing)], topped, counted, skipped };
     }
 
     function renderVaultContent(container, cocktail, subBatches, round) {
@@ -723,6 +801,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (open) notes.push(`give ${a.topped.join(' and ')} a measure in ml and this counts it`);
                     if (a.missing.length) notes.push(`${a.missing.join(', ')} on a guessed strength`);
                     if (notes.length) html += `<div class="vault-abv-note">${notes.join(' \u00b7 ')}</div>`;
+                    html += mathsBlock(cocktail, a, m, glass, open);
                 }
             }
             mainSection.innerHTML = html;
@@ -735,6 +814,13 @@ document.addEventListener('DOMContentLoaded', () => {
                          + (methodOf(drink).id === m.id ? '   \u2713' : ''),
                     value: m.id
                 })), (id) => { setMethod(drink, id); renderVault(); });
+            });
+            mainSection.querySelector('.maths-toggle')?.addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                const drink = e.currentTarget.getAttribute('data-drink');
+                mathsOpenFor = (mathsOpenFor === drink) ? null : drink;
+                renderVault();
             });
             container.appendChild(mainSection);
         }
@@ -944,7 +1030,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = cocktail.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9-]/g, '');
 
             const vItem = document.createElement('div');
-            vItem.className = 'vault-item';
+            vItem.className = 'vault-item' + (expandedSpec === cocktail ? ' expanded' : '');
 
             const header = document.createElement('div');
             header.className = 'vault-header';
@@ -1015,13 +1101,15 @@ document.addEventListener('DOMContentLoaded', () => {
             vItem.addEventListener('click', (e) => {
                 if (e.target.closest('button') || e.target.closest('input')) return;
                 triggerHaptic('light');
-                const wasOpen = vItem.classList.contains('expanded');
+                const wasOpen = expandedSpec === cocktail;
                 // One at a time, like the preps in LAB. A spec can be long, so
                 // closing one above the tapped card would yank the page out from
                 // under your thumb — measure the shift and scroll it back.
                 const before = vItem.getBoundingClientRect().top;
                 list.querySelectorAll('.vault-item.expanded').forEach(el => el.classList.remove('expanded'));
+                expandedSpec = wasOpen ? null : cocktail;
                 if (!wasOpen) vItem.classList.add('expanded');
+                if (wasOpen) mathsOpenFor = null;
                 const scroller = vItem.closest('.scroll-area, .content-area') || document.scrollingElement;
                 const shift = vItem.getBoundingClientRect().top - before;
                 if (scroller && Math.abs(shift) > 1) scroller.scrollTop += shift;
@@ -1544,6 +1632,41 @@ document.addEventListener('DOMContentLoaded', () => {
             if (specAbvPct.missing.length) {
                 html += `<button class="cl-warn">${specAbvPct.missing.length === 1 ? 'This is' : 'These are'} on the category default, not the bottle \u2014 ${specAbvPct.missing.join(', ')}. Tap to set.</button>`;
             }
+            // Why the strength is what it is, and why losing liquid to the
+            // curds does not change it — the thing that is least obvious here.
+            if (clarifyMathsFor !== full) {
+                html += `<button class="maths-toggle cl-maths" data-c="${full}">SHOW THE MATHS</button>`;
+            } else {
+                const inml = fromRun ? keeper.in : input;
+                const mlk = fromRun ? runMilk : milk;
+                const jarml = inml + mlk;
+                const eth = inml * specAbvPct.pct / 100;
+                const row = (l, r) => `<div class="mq-row"><span>${l}</span><b>${r}</b></div>`;
+                html += `<div class="maths">`
+                      + `<div class="mq-head">INTO THE JAR${fromRun ? ' \u00b7 AS MADE' : ''}</div>`
+                      + row('the build', `${r1(inml)} ml at ${r1(specAbvPct.pct)}%`)
+                      + row('alcohol in it', `${r1(inml)} \u00d7 ${r1(specAbvPct.pct)}% = ${eth.toFixed(0)} ml`)
+                      + row('milk', `${r1(mlk)} ml`)
+                      + row('<b>jar</b>', `${r1(jarml)} ml`)
+                      + `<div class="mq-head">STRENGTH</div>`
+                      + row(`${eth.toFixed(0)} \u00f7 ${r1(jarml)}`, `${r1(finalAbv)}%`);
+                const outml = fromRun ? keeper.out : 0;
+                if (outml > 0) {
+                    html += `<div class="mq-head">WHY THE YIELD DOES NOT CHANGE IT</div>`
+                          + row('you got back', `${r1(outml)} ml`)
+                          + row('alcohol recovered', `${eth.toFixed(0)} \u00d7 ${r1(outml)}\u00f7${r1(jarml)} = ${(eth * outml / jarml).toFixed(0)} ml`)
+                          + row('<b>still</b>', `${r1(eth * outml / jarml / outml * 100)}%`)
+                          + `<div class="mq-note">The liquid held in the curds is the same strength as the liquid that runs through, so throwing it away takes alcohol and volume in the same proportion.</div>`;
+                }
+                if (c.pour > 0) {
+                    const beer = 500 * 4.7 / 100;
+                    html += `<div class="mq-head">A ${r1(c.pour)} ML POUR</div>`
+                          + row('alcohol', `${(c.pour * finalAbv / 100).toFixed(1)} ml`)
+                          + row('a 0.5 L at 4.7%', `${beer.toFixed(1)} ml`)
+                          + row('<b>that is</b>', `${(c.pour * finalAbv / 100 / beer).toFixed(1)} \u00d7 a halvliter`);
+                }
+                html += `<button class="maths-toggle open cl-maths" data-c="${full}">HIDE THE MATHS</button></div>`;
+            }
         }
         if (y) {
             const recent = (c.log || []).filter(r => r.out > 0 && (r.in + (r.milk || 0)) > 0)
@@ -1760,6 +1883,13 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast(`Logged — ${Math.round(run.out / (run.in + run.milk) * 100)}% yield`);
         });
 
+        body.querySelector('.cl-maths')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            triggerHaptic('light');
+            const k = e.currentTarget.getAttribute('data-c');
+            clarifyMathsFor = (clarifyMathsFor === k) ? null : k;
+            renderClarify();
+        });
         body.querySelector('.cl-hist')?.addEventListener('click', () => {
             triggerHaptic('light');
             clarifyHistOpen = clarifyHistOpen === full ? null : full;
@@ -2327,8 +2457,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const isClarifyRow = (r) => r && isDashCat(r.color) && r.unit === 'clarify';
     // Mixers are normally topped, not measured — but can be given an ml amount
     // when they're part of a batch rather than poured at service.
-    const MIXER_UNITS = ['top', 'ml', '%'];
-    const PLAIN_UNITS = ['ml', '%'];   // everything that cannot be topped
+    function openBottlePicker(name, cat, after) {
+        if (!name || !name.trim()) { showToast('Name the ingredient first'); return; }
+        const cur = getIngBottleSize(name, cat);
+        openSelectModal(`${name.toUpperCase()} BOTTLE`,
+            BOTTLE_SIZES.map(n => ({ label: `${n} ml${n === cur ? '  \u2713' : ''}`, value: n })),
+            (ml) => { setIngBottleSize(name, parseFloat(ml)); normalisePctRows(); after && after(); },
+            {
+                placeholder: 'Another size in ml…',
+                btnLabel: 'SET',
+                onSubmit: (v) => {
+                    const ml = parseFloat(v);
+                    if (ml > 0) { setIngBottleSize(name, ml); normalisePctRows(); after && after(); }
+                }
+            });
+    }
     // A mixer given as a share of its bottle — "half a ginger beer" — is how
     // these get poured and counted behind the bar. The share rides in `unit`
     // as "50%", which the sheet already carries as free text, so nothing in
@@ -2338,7 +2481,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const m = /^(\d+(?:\.\d+)?)\s*%$/.exec(String(u || ''));
         return m ? parseFloat(m[1]) : null;
     };
-    const mlFromPct = (name, pct) => Math.round(getIngBottleSize(name) * pct / 100);
+    const mlFromPct = (name, pct, cat) => Math.round(getIngBottleSize(name, cat) * pct / 100);
     // Change a bottle from 200 to 250 and every spec that pours a share of it
     // follows, because the share is what was stored and the millilitres are
     // worked out again here.
@@ -2354,7 +2497,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const isPct = ing.unit === '%' && !isDashCat(ing.cat);
         const pct = isPct ? (parseFloat(ing.amount) || 0) : null;
         return {
-            amount: isPct ? mlFromPct(ing.name, pct) : parseFloat(ing.amount),
+            amount: isPct ? mlFromPct(ing.name, pct, ing.cat) : parseFloat(ing.amount),
             unit:   isPct ? `${pct}%` : (isDashCat(ing.cat) ? (ing.unit || 'dash')
                                       : (isTopCat(ing.cat) ? (ing.unit || 'top') : ''))
         };
@@ -2362,7 +2505,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function normalisePctRows() {
         Object.values(recipeVault || {}).forEach(rows => (rows || []).forEach(r => {
             const pct = pctFromUnit(r.unit);
-            if (pct != null) r.amount = mlFromPct(r.name, pct);
+            if (pct != null) r.amount = mlFromPct(r.name, pct, r.color);
         }));
     }
     // Soda and the other mixers lengthen a drink the same way — topped by eye or
@@ -2465,7 +2608,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     // At %, the resolved millilitres sit beside the box — a wrong
                     // bottle size shows up here rather than inside an ABV later.
                     asMlCap = mu === '%'
-                        ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0)}` : '';
+                        ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0, ing.cat)}` : '';
                     amountHtml = `
                         <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                            ${mu !== 'top' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
@@ -2475,7 +2618,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     const pu = ing.unit === '%' ? '%' : 'ml';
                     asMlCap = pu === '%'
-                        ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0)}` : '';
+                        ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0, ing.cat)}` : '';
                     amountHtml = `
                         <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                            <input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">
@@ -2489,7 +2632,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
                     <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                     <button class="builder-row-remove">×</button>
-                    ${asMlCap ? `<i class="mixer-ml">= ${asMlCap} ml of the bottle</i>` : ''}
+                    ${asMlCap ? `<button class="mixer-ml">= ${asMlCap} ml of a ${getIngBottleSize(ing.name, ing.cat)} ml bottle</button>` : ''}
                 `;
                 
                 if (isDashCat(ing.cat)) {
@@ -2530,6 +2673,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 }
                 {
+                    const cap = row.querySelector('.mixer-ml');
+                    if (cap) cap.addEventListener('click', () => {
+                        const t = builderState.sections[secIdx].ingredients[ingIdx];
+                        triggerHaptic('light');
+                        openBottlePicker(t.name, t.cat, renderBuilder);
+                    });
                     const mixPill = row.querySelector('.mixer-unit');
                     if (mixPill) mixPill.addEventListener('click', () => {
                         triggerHaptic('light');
@@ -2539,7 +2688,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         t.unit = units[(i + 1) % units.length];
                         if (t.unit === 'top') t.amount = 1;      // keeps it past the save filter
                         else if (t.unit === '%') t.amount = 50;  // half a bottle, the usual case
-                        else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100);
+                        else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100, t.cat);
                         renderBuilder();
                     });
                 }
@@ -2823,6 +2972,7 @@ document.addEventListener('DOMContentLoaded', () => {
             renderBuilder();
         });
         list.appendChild(actions);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -3299,7 +3449,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else if (isTopCat(ing.cat)) {
                 const mu = ing.unit || 'top';
                 asMlCap = mu === '%'
-                    ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0)}` : '';
+                    ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0, ing.cat)}` : '';
                 amountHtml = `
                     <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                        ${mu !== 'top' ? `<input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">` : ''}
@@ -3309,7 +3459,7 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 const pu = ing.unit === '%' ? '%' : 'ml';
                 asMlCap = pu === '%'
-                    ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0)}` : '';
+                    ? `${mlFromPct(ing.name, parseFloat(ing.amount) || 0, ing.cat)}` : '';
                 amountHtml = `
                     <div style="display:flex; align-items:center; gap:4px; margin-right:4px;">
                        <input type="number" class="builder-row-amount" value="${ing.amount || ''}" placeholder="0">
@@ -3323,7 +3473,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <input type="text" class="builder-row-name" autocomplete="off" value="${(ing.name || '').replace(/"/g, '&quot;')}" placeholder="Ingredient">
                 <button class="builder-row-cat ${ing.cat}">${catLabels[ing.cat] || 'SPIRIT'}${CAT_CARET}</button>
                 <button class="builder-row-remove">×</button>
-                ${asMlCap ? `<i class="mixer-ml">= ${asMlCap} ml of the bottle</i>` : ''}
+                ${asMlCap ? `<button class="mixer-ml">= ${asMlCap} ml of a ${getIngBottleSize(ing.name, ing.cat)} ml bottle</button>` : ''}
             `;
             
             if (isDashCat(ing.cat)) {
@@ -3365,6 +3515,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             }
             {
+                const cap = row.querySelector('.mixer-ml');
+                if (cap) cap.addEventListener('click', () => {
+                    const t = batchBuilderState.ingredients[idx];
+                    triggerHaptic('light');
+                    openBottlePicker(t.name, t.cat, () => { renderBatchIngredients(); updateBatchYieldDisplay(); });
+                });
                 const mixPill = row.querySelector('.mixer-unit');
                 if (mixPill) mixPill.addEventListener('click', () => {
                     triggerHaptic('light');
@@ -3374,7 +3530,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     t.unit = units[(i + 1) % units.length];
                     if (t.unit === 'top') t.amount = 1;
                     else if (t.unit === '%') t.amount = 50;
-                    else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100);
+                    else if (!t.amount || t.amount <= 100) t.amount = mlFromPct(t.name, t.amount || 100, t.cat);
                     renderBatchIngredients();
                     updateBatchYieldDisplay();
                 });
@@ -4049,6 +4205,7 @@ document.addEventListener('DOMContentLoaded', () => {
         act.children[0].addEventListener('click', () => { triggerHaptic('light'); closeSelectModal(); });
         wrap.appendChild(act);
         list.appendChild(wrap);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }
@@ -4655,8 +4812,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const OPS_KEY = 'codex_ops_v1';
     let opsData = { opening: [], prep: [], closing: [], periodic: [], restock: [] };
     let activeOpsCategory = 'prep';
-    let boardWipeArmed = false;          // foot-of-board clear needs two taps
-    let boardWipeTimer = null;
 
     // --- OPS CLOUD SYNC (per-task rows; multi-user safe) ---
     // Each task is its own sheet row keyed by taskId. Only CHANGED tasks are
@@ -5344,11 +5499,19 @@ document.addEventListener('DOMContentLoaded', () => {
     function loadIngBottles() {
         try { return JSON.parse(localStorage.getItem(ING_BOTTLE_KEY)) || {}; } catch { return {}; }
     }
-    function getIngBottleSize(name) {
+    function getIngBottleSize(name, cat) {
+        const key = (name || '').toLowerCase().trim();
         const m = loadIngBottles();
-        const set = m[(name || '').toLowerCase().trim()];
-        if (set) return set;
-        const sh = shelfData && shelfData[name];
+        if (m[key]) return m[key];
+        // The caller's own category wins — a MIXER row is a mixer whether or
+        // not it is on the shelf. Shelf names are matched without case, since
+        // "Ginger Beer" in a spec and "Ginger beer" on the shelf are one bottle.
+        if (cat) return isTopCat(cat) ? FIZZ_BOTTLE_ML : 700;
+        let sh = shelfData && shelfData[name];
+        if (!sh && shelfData) {
+            const hit = Object.keys(shelfData).find(n => n.toLowerCase().trim() === key);
+            if (hit) sh = shelfData[hit];
+        }
         return (sh && isTopCat(sh.category)) ? FIZZ_BOTTLE_ML : 700;
     }
     function setIngBottleSize(name, ml) {
@@ -6540,31 +6703,6 @@ document.addEventListener('DOMContentLoaded', () => {
             container.appendChild(row);
         });
 
-        // Past every task, which is where a shift actually ends. Two taps, same
-        // arming as the one in the add sheet, so it cannot go off by accident.
-        if (isPrep && sortedTasks.length) {
-            const wipe = document.createElement('button');
-            wipe.className = 'ops-wipe' + (boardWipeArmed ? ' armed' : '');
-            wipe.innerHTML = `<span>${boardWipeArmed ? 'Tap again to clear everything' : 'Clear the board'}</span>`
-                           + `<i>${tasks.length}</i>`;
-            wipe.addEventListener('click', () => {
-                if (!boardWipeArmed) {
-                    boardWipeArmed = true;
-                    triggerHaptic('medium');
-                    renderOpsList();
-                    clearTimeout(boardWipeTimer);
-                    boardWipeTimer = setTimeout(() => {      // forgets if you walk away
-                        if (boardWipeArmed) { boardWipeArmed = false; renderOpsList(); }
-                    }, 4000);
-                    return;
-                }
-                triggerHaptic('heavy');
-                boardWipeArmed = false;
-                clearTimeout(boardWipeTimer);
-                clearPrep(() => true);
-            });
-            container.appendChild(wipe);
-        } else if (boardWipeArmed) boardWipeArmed = false;
     }
 
     loadOps();
@@ -6785,6 +6923,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         wrap.appendChild(actions);
         list.appendChild(wrap);
+        cancelPendingSheetClose();
         modal.classList.remove('hidden');
         pushSheetState();
     }

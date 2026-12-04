@@ -1176,4 +1176,18 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
    category marker. The resolved millilitres sit under the row; inline they
    pushed the × onto a second line. */
 .unit-pill.plain { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.12); color: var(--text-muted); font-size: 0.58rem; }
-.builder-row > .mixer-ml { flex-basis: 100%; margin: -2px 0 2px 2px; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-muted); }
+.builder-row > .mixer-ml { flex-basis: 100%; margin: -2px 0 2px 2px; padding: 3px 0; background: none; border: none; text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 0.6rem; color: var(--text-muted); text-decoration: underline dotted rgba(255,255,255,0.25); text-underline-offset: 3px; cursor: pointer; }
+.builder-row > .mixer-ml:active { color: var(--nodee-gold); }
+
+/* The working behind every number on the card. Monospace so the columns line
+   up and it reads as arithmetic rather than prose. */
+.maths-toggle { width: 100%; margin-top: 12px; padding: 10px; background: none; border: 1px dashed rgba(255,255,255,0.14); border-radius: 9px; color: var(--text-muted); font-family: inherit; font-size: 0.55rem; font-weight: 900; letter-spacing: 1.4px; cursor: pointer; }
+.maths-toggle.open { margin-top: 14px; border-style: solid; border-color: rgba(200,169,126,0.3); color: var(--nodee-gold); }
+.maths { margin-top: 12px; padding: 12px 12px 10px; background: rgba(255,255,255,0.025); border-radius: 10px; }
+.mq-head { margin: 12px 0 5px; color: var(--nodee-gold); font-size: 0.5rem; font-weight: 900; letter-spacing: 1.6px; }
+.mq-head:first-child { margin-top: 0; }
+.mq-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 2px 0; font-family: 'JetBrains Mono', monospace; font-size: 0.65rem; color: var(--text-muted); }
+.mq-row b { color: var(--text-main); white-space: nowrap; }
+.mq-row > span > b { color: var(--text-main); }
+.mq-row i { display: block; font-style: normal; font-size: 0.58rem; opacity: 0.6; }
+.mq-note { padding: 4px 0 2px; font-size: 0.6rem; font-style: italic; color: var(--text-muted); opacity: 0.8; }
