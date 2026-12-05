@@ -5383,11 +5383,14 @@ document.addEventListener('DOMContentLoaded', () => {
         badge.textContent = due;
     }
 
-    const wasDoneToday = (t) => {
-        if (!t.lastCompleted) return false;
-        const a = new Date(t.lastCompleted), b = new Date();
-        return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    const SHIFT_START_HOUR = 6;
+    const shiftDayStart = (when) => {
+        const x = new Date(when);
+        if (x.getHours() < SHIFT_START_HOUR) x.setDate(x.getDate() - 1);
+        x.setHours(SHIFT_START_HOUR, 0, 0, 0);
+        return x.getTime();
     };
+    const wasDoneToday = (t) => !!t.lastCompleted && t.lastCompleted >= shiftDayStart(Date.now());
 
     // --- OFF MENU ---
     // A drink that comes off the menu should stop cluttering the picker and the
@@ -5540,8 +5543,32 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (migrated) saveOps();
 
-        // No daily wipe. The board only changes when you change it — a ticked row
-        // stays ticked until you clear it, and clearing starts the next shift.
+        // The sweep runs after the first render, so the toast has somewhere to land.
+    }
+
+    // Prep is a shift's work, so what you ticked on an earlier shift has no
+    // business on tonight's board. Unfinished rows stay — that is still owed.
+    // Self-limiting: once swept, nothing matches, so no marker to store.
+    let sweptLastShift = false;
+    function sweepLastShift() {
+        if (sweptLastShift) return;
+        sweptLastShift = true;
+        const cutoff = shiftDayStart(Date.now());
+        const doneAt = (t) => t.lastCompleted
+            || (Array.isArray(t.log) && t.log.length ? t.log[t.log.length - 1].ts : 0);
+        const stale = (t) => isPrepTaskDone(t) && doneAt(t) > 0 && doneAt(t) < cutoff;
+        const removed = (opsData.prep || []).filter(stale);
+        if (!removed.length) return;
+        const snapshot = (opsData.prep || []).slice();
+        opsData.prep = (opsData.prep || []).filter(t => !stale(t));
+        saveOps();
+        renderOpsList();
+        showToast(`Cleared ${removed.length} from the last shift`, () => {
+            opsData.prep = snapshot;
+            saveOps();
+            renderOpsList();
+            showToast('Put back');
+        });
     }
 
     const OPS_BACKUP_KEY = 'codex_ops_backup_v1';
@@ -6884,7 +6911,9 @@ document.addEventListener('DOMContentLoaded', () => {
     dedupePrepTasks();
     renderOpsList();
     ensureDeviceName();
-    pullOpsFromCloud();   // reconcile with the sheet; local render already happened
+    // Sweep after the pull settles, online or off: sweeping first would only let
+    // the sheet hand the old rows straight back.
+    pullOpsFromCloud().finally(sweepLastShift);   // local render already happened
     pullSettings();
 
     // Re-pull when returning to the app, and flush anything unpushed
@@ -7461,6 +7490,12 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => {
             const fab = document.getElementById('ops-fab');
             if (fab) fab.classList.toggle('hidden', !document.getElementById('ops-module')?.classList.contains('active'));
+            // The save bar belongs to the builder, so it stays on CODEX. The
+            // builder itself is left open, half-typed spec and all.
+            const bar = document.getElementById('builder-save-bar');
+            const building = document.getElementById('admin-parser-ui')?.classList.contains('open');
+            if (bar) bar.classList.toggle('hidden',
+                !building || !document.getElementById('codex-module')?.classList.contains('active'));
         }, 30);
     }));
 
