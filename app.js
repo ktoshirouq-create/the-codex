@@ -1269,6 +1269,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // have and everything else scales off that. Preps carrying a baseBrix derive
     // their water from the Brix target instead of a stored ratio, because honey
     // and agave are not a fixed ratio.
+    const PREP_RUNS_KEY = 'codex_prep_runs_v1';  // synced: what each make covered
     const PREPS_KEY     = 'codex_preps_v1';      // synced, shared with the team
     const PREP_BASE_KEY = 'codex_prep_base_v1';  // last picked base amount, per device
 
@@ -1309,6 +1310,39 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (deriveBaseBrix()) savePreps();
         if (fixSalineMethod()) savePreps();
+        if (addIrishCaramel()) savePreps();
+    }
+
+    // Added once. Delete them and they stay deleted.
+    const IRISH_SEEDED_KEY = 'codex_preps_irish_v1';
+    function addIrishCaramel() {
+        if (localStorage.getItem(IRISH_SEEDED_KEY)) return false;
+        try { localStorage.setItem(IRISH_SEEDED_KEY, '1'); } catch {}
+        let added = false;
+        // Anchored on the Tullamore, because the recipe is one bottle and half
+        // a batch is half a bottle.
+        if (!prepsData['p_irish_coffee']) {
+            prepsData['p_irish_coffee'] = {
+                id: 'p_irish_coffee', name: 'Irish Caramel \u2014 Coffee Batch',
+                order: 6, baseIdx: 2, baseDefault: 700, serveMl: 140,
+                parts: [{ amt: 1750, unit: 'ml', ing: 'Black coffee' },
+                        { amt: 500,  unit: 'ml', ing: 'Farin syrup (1:1)' },
+                        { amt: 700,  unit: 'ml', ing: 'Tullamore Cafe Honey' }],
+                method: 'One bottle of Tullamore is a full batch. Pour 140 ml a serve, a bit over the line.'
+            };
+            added = true;
+        }
+        if (!prepsData['p_irish_cream']) {
+            prepsData['p_irish_cream'] = {
+                id: 'p_irish_cream', name: 'Irish Caramel \u2014 Caramel Cream',
+                order: 7, baseIdx: 0, baseDefault: 100,
+                parts: [{ amt: 100, unit: 'ml', ing: 'Kremgull' },
+                        { amt: 140, unit: 'ml', ing: 'Kremfl\u00f8te' }],
+                method: 'Kremgull to the black line, top with cream. Poured till it covers, like an Irish coffee \u2014 so no serve size. HOLD one side to dial the other.'
+            };
+            added = true;
+        }
+        return added;
     }
 
     // The seeded saline note used to spell out "20g salt to 80g water", which
@@ -1353,22 +1387,39 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(PREPS_KEY, JSON.stringify(prepsData)); } catch {}
         if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
     }
+    // Some preps are poured till they cover, not measured out — the cream float
+    // on an Irish coffee has no millilitre. So the app refuses to guess and
+    // keeps what a real make covered instead. Newest first, ten kept.
+    const readPrepRuns = () => {
+        try { return JSON.parse(localStorage.getItem(PREP_RUNS_KEY) || '{}') || {}; } catch { return {}; }
+    };
+    function logPrepRun(id, made, unit, covered) {
+        const all = readPrepRuns();
+        all[id] = [{ ts: Date.now(), made: Math.round(made), unit, covered }, ...(all[id] || [])].slice(0, 10);
+        try { localStorage.setItem(PREP_RUNS_KEY, JSON.stringify(all)); } catch {}
+        if (typeof scheduleSettingsPush === 'function') scheduleSettingsPush();
+    }
+    function prepRunNote(id) {
+        const runs = (readPrepRuns()[id] || []).filter(r => r.covered > 0);
+        if (!runs.length) return '';
+        const last = runs[0];
+        const ns = runs.map(r => r.covered);
+        const lo = Math.min(...ns), hi = Math.max(...ns);
+        return runs.length > 1 && lo !== hi
+            ? `LAST MAKE COVERED ${last.covered} \u2014 USUALLY ${lo}\u2013${hi}`
+            : `LAST MAKE COVERED ${last.covered}`;
+    }
+
     const prepList = () => Object.values(prepsData)
         .sort((a, b) => (a.order || 0) - (b.order || 0) || String(a.name).localeCompare(String(b.name)));
 
     // Weight in, weight out. 1g of water is 1ml; everything else gets weighed.
     const fmtAmt = (n, unit) => {
         const u = unit || '';
-        if (u === 'g'  && n >= 1000) return (Math.round(n / 100) / 10).toString().replace(/\.0$/, '') + ' kg';
-        if (u === 'ml' && n >= 1000) return (Math.round(n / 100) / 10).toString().replace(/\.0$/, '') + ' L';
-        const v = n >= 100 ? Math.round(n) : Math.round(n * 10) / 10;
+        const v = (u === 'g' || u === 'ml') ? Math.round(n) : (Math.round(n * 10) / 10);
         return u ? `${v} ${u}` : `${v}`;
     };
-    const fmtG = (n, unit) => {
-        const u = unit || '';
-        const v = n >= 100 ? Math.round(n) : Math.round(n * 10) / 10;
-        return u ? `${v} ${u}` : `${v}`;
-    };
+    const fmtG = fmtAmt;
     const basePart = (p) => (p.parts || [])[p.baseIdx || 0] || { amt: 1, unit: 'g', ing: '' };
     const baseAmountFor = (p) => {
         try {
@@ -1404,7 +1455,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const water = baseAmt * ((p.baseBrix / effBrix(p)) - 1);
             rows.push({ ing: bp.ing, txt: fmtG(baseAmt, bp.unit), base: true, key: 'base', raw: baseAmt, unit: bp.unit || 'g' });
             rows.push({ ing: 'Water to add', txt: fmtG(water, 'g'), key: 'water', raw: water, unit: 'g' });
-            total = baseAmt + water;
+            total = Math.round(baseAmt) + Math.round(water);
         } else {
             const factor = bp.amt > 0 ? (baseAmt / bp.amt) : 1;
             const units = new Set();
@@ -1412,8 +1463,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const isBase = i === (p.baseIdx || 0);
                 const amt = (part.locked || isBase) ? (isBase ? baseAmt : part.amt) : part.amt * factor;
                 rows.push({ ing: part.ing, txt: fmtG(amt, part.unit), base: isBase, locked: !!part.locked,
-                            key: part.locked ? null : (isBase ? 'base' : 'p' + i), raw: amt, unit: part.unit || 'g' });
-                if (part.unit === 'g' || part.unit === 'ml') { units.add(part.unit); total += amt; }
+                            idx: i, key: isBase ? 'base' : 'p' + i, raw: amt, unit: part.unit || 'g' });
+                if (part.unit === 'g' || part.unit === 'ml') { units.add(part.unit); total += Math.round(amt); }
             });
             // A tincture is 500ml of vodka plus whole peppers — adding those
             // into one number would be a lie, so no yield line at all.
@@ -2233,10 +2284,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (key === 'base') return { baseAmt: v };
         if (/^p\d+$/.test(key)) {
-            const part = (p.parts || [])[+key.slice(1)];
-            if (!part || !(part.amt > 0) || !(bp.amt > 0)) return null;
+            const i = +key.slice(1);
+            const part = (p.parts || [])[i];
+            if (!part) return null;
+            // Locked means "hold this one". Typing into it changes the recipe,
+            // not the size of the make — that is the ratio dial.
+            if (part.locked) return { partAmt: { i, v } };
+            if (!(part.amt > 0) || !(bp.amt > 0)) return null;
             return { baseAmt: bp.amt * (v / part.amt) };
         }
+        if (key === 'serve') return { serveMl: Math.round(v) };
         if (key === 'total') {
             // total = baseAmt * (1 + unlocked/bp.amt) + locked — linear, so solvable.
             let U = 0, L = 0;
@@ -2271,6 +2328,19 @@ document.addEventListener('DOMContentLoaded', () => {
             // underline. Tapping one opens a single editor under that row.
             const numCell = (key, label) => key
                 ? `<button class="pz-num" data-k="${key}">${label}</button>` : label;
+            // A measured pour divides into the batch. A float poured till it
+            // covers does not, so that one waits for a real make.
+            const serveLine = (total, tu) => {
+                if (p.serveMl > 0) {
+                    const n = Math.floor(total / p.serveMl);
+                    return `<div class="pz-serves">${n} SERVES AT `
+                         + `<button class="pz-num" data-k="serve">${fmtG(p.serveMl, tu)}</button></div>`
+                         + editRow('serve', 'Serve size', Math.round(p.serveMl), tu);
+                }
+                const note = prepRunNote(p.id);
+                if (note) return `<div class="pz-serves">${note}</div>`;
+                return `<button class="pz-serveset">SET A SERVE SIZE</button>`;
+            };
             const editRow = (key, label, val, unit) => (numEdit === key)
                 ? `<div class="pz-numedit"><span class="pz-numlbl">${label}</span>`
                 + `<input type="number" inputmode="decimal" class="pz-numin" value="${val}">`
@@ -2293,19 +2363,52 @@ document.addEventListener('DOMContentLoaded', () => {
                     + editRow('bx', 'Brix', r1(bxNow), 'Bx')
                     + editRow('ratio', 'Ratio', ratioN, ': 1') : ''}
                 <div class="pz-baseline">YOU HAVE ${fmtAmt(baseAmt, bp.unit)} ${String(bp.ing || '').toUpperCase()}</div>
-                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}${r.locked ? ' <i class="pz-lk">locked</i>' : ''}</span><b>${numCell(r.key, r.txt)}</b></div>`
-                    + editRow(r.key, r.ing, r1(r.raw), r.unit)).join('')}
+                ${rows.map(r => `<div class="ir${r.base ? ' pz-is-base' : ''}"><span>${r.ing}`
+                    + (r.base || r.idx == null ? '' : `<button class="pz-hold${r.locked ? ' on' : ''}" data-i="${r.idx}" aria-label="Hold ${r.ing} while the rest scale">HOLD</button>`)
+                    + `</span><b>${numCell(r.key, r.txt)}</b></div>`
+                    + editRow(r.key, r.ing, Math.round(r.raw), r.unit)).join('')}
                 ${total != null ? `<div class="ir tot"><span>MAKES</span><b>${numCell('total', fmtG(total, tu))}</b></div>`
-                    + editRow('total', 'Makes', Math.round(total), tu) : ''}
+                    + editRow('total', 'Makes', Math.round(total), tu) + serveLine(total, tu) : ''}
                 ${saveSpecHtml(p)}
                 ${p.method ? `<div class="prep-method">${p.method}</div>` : ''}
                 ${p.brix ? `<button class="pz-fixbtn">MEASURE &amp; FIX</button><div class="pz-fix hidden">
                     <div class="pz-fixrow"><span>Batch weight</span><input type="number" inputmode="decimal" class="pz-fixwt" placeholder="g" value="${total != null ? Math.round(total) : ''}"></div>
                     <div class="pz-fixrow"><span>Refractometer reading</span><input type="number" inputmode="decimal" class="pz-fixin" placeholder="Bx"><button class="pz-fixgo">GO</button></div>
                     <div class="pz-fixout"></div></div>` : ''}
-                <div class="pz-acts"><button class="pz-act pz-edit">EDIT</button><button class="pz-act pz-del">DELETE</button></div>`;
+                <div class="pz-acts"><button class="pz-act pz-log">LOG MAKE</button><button class="pz-act pz-edit">EDIT</button><button class="pz-act pz-del">DELETE</button></div>`;
 
             bindSaveSpec(body, p);
+
+            // HOLD keeps an ingredient where it is while the chips scale the
+            // rest, so you can dial one side of a two-part batch on its own.
+            body.querySelectorAll('.pz-hold').forEach(b => b.addEventListener('click', () => {
+                triggerHaptic('light');
+                const i = +b.getAttribute('data-i');
+                const part = (p.parts || [])[i];
+                if (!part) return;
+                if (part.locked) delete part.locked; else part.locked = true;
+                savePreps();
+                numEdit = null;
+                draw();
+            }));
+
+            body.querySelector('.pz-serveset')?.addEventListener('click', () => {
+                triggerHaptic('light');
+                numEdit = 'serve';
+                p.serveMl = p.serveMl || Math.round(total / 10) || 100;
+                draw();
+            });
+
+            body.querySelector('.pz-log')?.addEventListener('click', () => {
+                triggerHaptic('light');
+                const made = total, unit = (basePart(p).unit === 'ml') ? 'ml' : 'g';
+                openNumberModal(`${String(p.name).toUpperCase()}`, 0, 'drinks covered', (n) => {
+                    logPrepRun(p.id, made || 0, unit, Math.round(n));
+                    showToast(`Logged \u2014 covered ${Math.round(n)}`);
+                    draw();
+                }, { min: 0 });
+            });
+
             body.querySelectorAll('.pz-num').forEach(b => b.addEventListener('click', () => {
                 triggerHaptic('light');
                 const k = b.getAttribute('data-k');
@@ -2320,6 +2423,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 triggerHaptic('light');
                 if (out.baseAmt != null) { baseAmt = out.baseAmt; rememberBase(p.id, baseAmt); }
                 if (out.brix != null) prepOverride.set(p.id, out.brix);
+                if (out.partAmt) { p.parts[out.partAmt.i].amt = out.partAmt.v; savePreps(); }
+                if (out.serveMl != null) { p.serveMl = out.serveMl; savePreps(); }
                 numEdit = null;
                 draw();
             };
@@ -5212,6 +5317,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ['batch_yields', 'codex_batch_yields_v1'],
         ['shelf',       'codex_shelf_v1'],
         ['preps',       'codex_preps_v1'],
+        ['prep_runs',   'codex_prep_runs_v1'],
         ['hidden',      'codex_hidden_v1'],
         ['clarify',     'codex_clarify_v1'],
         ['method',      'codex_method_v1']

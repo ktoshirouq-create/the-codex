@@ -1211,3 +1211,10 @@ body.dragging-lock { overflow: hidden; touch-action: none; }
 
 /* Added since this phone last looked. Cleared by opening the card. */
 .variant-pill.vp-new { background: rgba(200,169,126,0.16); border-color: rgba(200,169,126,0.55); color: var(--nodee-gold); }
+
+/* Preparations: hold an ingredient, and what a make actually covered. */
+.pz-hold { margin-left: 8px; padding: 2px 7px; background: transparent; border: 1px solid rgba(255,255,255,0.16); border-radius: 5px; color: var(--text-muted); font-family: inherit; font-size: 0.5rem; font-weight: 900; letter-spacing: 1px; cursor: pointer; vertical-align: middle; }
+.pz-hold.on { background: rgba(200,169,126,0.16); border-color: rgba(200,169,126,0.55); color: var(--nodee-gold); }
+.pz-serves { padding: 6px 2px 2px; text-align: right; font-size: 0.6rem; font-weight: 800; letter-spacing: 1.1px; color: var(--text-muted); }
+.pz-serves .pz-num { font-size: 0.6rem; }
+.pz-serveset { display: block; width: 100%; margin-top: 8px; padding: 8px; background: transparent; border: 1px dashed rgba(255,255,255,0.14); border-radius: 7px; color: var(--text-muted); font-family: inherit; font-size: 0.55rem; font-weight: 800; letter-spacing: 1.2px; cursor: pointer; }
